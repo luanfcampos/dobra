@@ -15,5 +15,9 @@
   "devDependencies": {
     "@types/node": "22.10.4",
     "typescript": "5.7.2"
+  },
+  "dependencies": {
+    "fastify": "5.2.0",
+    "zod": "3.24.1"
   }
 }
