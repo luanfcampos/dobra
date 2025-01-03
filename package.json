@@ -1,0 +1,19 @@
+{
+  "name": "dobra",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@9.15.2",
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "node --watch --experimental-strip-types src/main.ts",
+    "start": "node --experimental-strip-types src/main.ts",
+    "check": "tsc --noEmit",
+    "test": "node --experimental-strip-types scripts/test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.4",
+    "typescript": "5.7.2"
+  }
+}
