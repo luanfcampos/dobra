@@ -1,0 +1,42 @@
+services:
+  db:
+    image: postgres:17.2@sha256:888402a8cd6075c5dc83a31f58287f13306c318eaad016661ed12e076f3e6341
+    environment:
+      POSTGRES_DB: dobra
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "dobra"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  migrate:
+    image: dobra:local
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ADMIN_URL: postgres://postgres:${POSTGRES_PASSWORD:?}@db/dobra
+      MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?}
+      APP_PASSWORD: ${APP_PASSWORD:?}
+    command: ["node", "--experimental-strip-types", "scripts/migrate.ts"]
+  api:
+    image: dobra:local
+    pull_policy: never
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      HOST: 0.0.0.0
+      DATABASE_URL: postgres://app:${APP_PASSWORD:?}@db/dobra
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  data:
