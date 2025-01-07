@@ -1,3 +1,4 @@
+import type { Generated } from 'kysely'
 import pg from 'pg'
 import { Kysely, PostgresDialect } from 'kysely'
 
@@ -9,9 +10,15 @@ export function parseInt8(value: string) {
 
 pg.types.setTypeParser(pg.types.builtins.INT8, parseInt8)
 
+interface Tables {
+  clients: { id: Generated<string>, name: string, scopes: string[], secret_hash: Buffer }
+  accounts: { kind: 'SYSTEM' | 'CUSTOMER' }
+}
+export type Database = Kysely<Tables>
+
 export function connect(connectionString: string) {
   const pool = new pg.Pool({ connectionString })
-  return new Kysely<{ accounts: { kind: 'SYSTEM' | 'CUSTOMER' } }>({
+  return new Kysely<Tables>({
     dialect: new PostgresDialect({ pool }),
   })
 }
