@@ -1,24 +1,10 @@
 import { createClient, hashSecret } from '../../src/modules/auth/clients.ts'
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
 import test from 'node:test'
-import { PostgreSqlContainer } from '@testcontainers/postgresql'
+import { LocalPostgres, password } from '../postgres.ts'
 import pg from 'pg'
 import { provision, roleUrl } from '../../scripts/provision.ts'
 import { checkDatabase, connect, parseInt8 } from '../../src/db.ts'
-
-// Ryuk publishes a wildcard port. This suite stops its own container in t.after.
-process.env.TESTCONTAINERS_RYUK_DISABLED = 'true'
-
-const image = 'postgres@sha256:888402a8cd6075c5dc83a31f58287f13306c318eaad016661ed12e076f3e6341'
-const password = () => randomBytes(32).toString('hex')
-
-class LocalPostgres extends PostgreSqlContainer {
-  constructor() {
-    super(image)
-    this.hostConfig.PortBindings = { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: '' }] }
-  }
-}
 
 test('checks both safe integer limits', () => {
   assert.equal(parseInt8('9007199254740991'), Number.MAX_SAFE_INTEGER)
