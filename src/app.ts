@@ -12,7 +12,7 @@ function problem(status: number, reason: string, detail: string) {
   }
 }
 
-export function createApp() {
+export function createApp(checkHealth: () => Promise<void> = async () => {}) {
   const app = Fastify({
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   })
@@ -30,6 +30,9 @@ export function createApp() {
     return reply.code(500).send(problem(500, 'internal-error', 'Erro interno.'))
   })
 
-  app.get('/health', async () => ({ status: 'ok' }))
+  app.get('/health', async () => {
+    await checkHealth()
+    return { status: 'ok' }
+  })
   return app
 }
