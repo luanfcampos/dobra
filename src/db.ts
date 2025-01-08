@@ -12,7 +12,14 @@ pg.types.setTypeParser(pg.types.builtins.INT8, parseInt8)
 
 interface Tables {
   clients: { id: Generated<string>, name: string, scopes: string[], secret_hash: Buffer }
-  accounts: { kind: 'SYSTEM' | 'CUSTOMER' }
+  accounts: {
+    id: Generated<string>
+    client_id: string | null
+    kind: Generated<'SYSTEM' | 'CUSTOMER'>
+    balance_cents: Generated<number>
+    daily_limit_cents: Generated<number>
+    status: Generated<'ACTIVE' | 'BLOCKED'>
+  }
 }
 export type Database = Kysely<Tables>
 
