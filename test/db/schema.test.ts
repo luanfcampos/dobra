@@ -1,3 +1,4 @@
+import { createClient, hashSecret } from '../../src/modules/auth/clients.ts'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import test from 'node:test'
@@ -54,7 +55,12 @@ test('migrates an empty PostgreSQL database', async t => {
     await assert.rejects(app.query('SELECT 9007199254740992::bigint'), RangeError)
   })
 
-  const client = (await owner.query("INSERT INTO clients(name, secret_hash) VALUES ('Demo', 'demo') RETURNING id")).rows[0]
+  const writer = connect(roleUrl(admin, "migrator", migrationPassword))
+  const credentials = await createClient(writer, "Demo", ["accounts:read"]).finally(() => writer.destroy())
+  const client = (await owner.query("SELECT * FROM clients WHERE id=$1", [credentials.client_id])).rows[0]
+  assert.equal(Buffer.from(credentials.client_secret, "base64url").length, 32)
+  assert.deepEqual(client.secret_hash, hashSecret(credentials.client_secret))
+  assert.deepEqual(client.scopes, ["accounts:read"])
   const customer = (await app.query('INSERT INTO accounts(client_id) VALUES ($1) RETURNING *', [client.id])).rows[0]
   const ids = [system.id, customer.id]
   const movement = `INSERT INTO transfers(type, debit_account_id, credit_account_id, amount_cents)
