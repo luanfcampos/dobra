@@ -9,6 +9,7 @@ import { ownedAccount } from './accounts.ts'
 const email = z.string().trim().toLowerCase().max(77).email().endsWith('@example.invalid')
 const phone = z.string().max(32).transform(value => value.replace(/[ ()-]/g, ''))
   .pipe(z.string().regex(/^\+000\d{10}$/))
+export const paymentKey = z.union([email, phone, z.string().uuid().toLowerCase()])
 const input = z.discriminatedUnion('type', [
   z.object({ type: z.literal('EMAIL'), key: email }).strict(),
   z.object({ type: z.literal('PHONE'), key: phone }).strict(),
