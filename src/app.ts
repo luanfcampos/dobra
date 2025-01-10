@@ -1,3 +1,8 @@
+import { Problem } from './errors.ts'
+import rateLimit from '@fastify/rate-limit'
+import { registerAuth } from './modules/auth/token.ts'
+import { checkDatabase } from './db.ts'
+import type { Database } from './db.ts'
 import Fastify from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { STATUS_CODES } from 'node:http'
@@ -12,7 +17,7 @@ function problem(status: number, reason: string, detail: string) {
   }
 }
 
-export function createApp(checkHealth: () => Promise<void> = async () => {}) {
+export function createApp(options?: { db: Database, key: Uint8Array }) {
   const app = Fastify({
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   })
@@ -24,6 +29,9 @@ export function createApp(checkHealth: () => Promise<void> = async () => {}) {
   app.setErrorHandler((error, _request, reply) => {
     const status = error.statusCode
     reply.type('application/problem+json')
+    if (error instanceof Problem) {
+      return reply.code(error.statusCode).send(problem(error.statusCode, error.reason, error.message))
+    }
     if (status && status >= 400 && status < 500) {
       return reply.code(status).send(problem(status, `http-${status}`, 'Requisição inválida.'))
     }
@@ -31,8 +39,14 @@ export function createApp(checkHealth: () => Promise<void> = async () => {}) {
   })
 
   app.get('/health', async () => {
-    await checkHealth()
+    if (options) await checkDatabase(options.db)
     return { status: 'ok' }
   })
+  if (options) {
+    app.register(rateLimit, { global: false })
+    app.register(async api => {
+      registerAuth(api, options.db, options.key)
+    })
+  }
   return app
 }
