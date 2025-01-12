@@ -28,3 +28,25 @@ test('creates zeroed customer accounts from authorized tokens only', async t => 
     assert.equal((await app.inject({ url: path, headers: { authorization } })).statusCode, 401)
   }
 })
+
+test('normalizes simulated keys and enforces global uniqueness', async t => {
+  const { app, login } = await fixture(t)
+  async function register() {
+    const headers = await login('accounts:write')
+    const response = await app.inject({ method: 'POST', url: '/v1/accounts', headers })
+    const url = response.headers.location + '/keys'
+    return (payload: object) => app.inject({ method: 'POST', url, headers, payload })
+  }
+  const first = await register()
+  const second = await register()
+  const email = await first({ type: 'EMAIL', key: ' Ana@Example.invalid ' })
+  assert.equal(email.statusCode, 201)
+  assert.equal(email.json().key, 'ana@example.invalid')
+  assert.equal((await second(email.json())).statusCode, 422)
+  const phone = await first({ type: 'PHONE', key: '+000 (11) 2345-6789' })
+  assert.equal(phone.json().key, '+0001123456789')
+  assert.equal((await second(phone.json())).statusCode, 422)
+  assert.match((await first({ type: 'RANDOM' })).json().key, /^[a-f0-9-]{36}$/)
+  assert.equal((await first({ type: 'PHONE', key: '+551123456789' })).statusCode, 400)
+  assert.equal((await first({ type: 'EMAIL', key: 'ana@other.invalid' })).statusCode, 400)
+})

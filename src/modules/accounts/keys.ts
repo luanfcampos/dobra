@@ -1,0 +1,29 @@
+import { randomUUID } from 'node:crypto'
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import type { Database } from '../../db.ts'
+import { Problem } from '../../errors.ts'
+import type { Authorize } from '../auth/token.ts'
+import { ownedAccount } from './accounts.ts'
+
+const email = z.string().trim().toLowerCase().max(77).email().endsWith('@example.invalid')
+const phone = z.string().max(32).transform(value => value.replace(/[ ()-]/g, ''))
+  .pipe(z.string().regex(/^\+000\d{10}$/))
+const input = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('EMAIL'), key: email }).strict(),
+  z.object({ type: z.literal('PHONE'), key: phone }).strict(),
+  z.object({ type: z.literal('RANDOM') }).strict(),
+])
+
+export function registerKeys(app: FastifyInstance, db: Database, authorize: Authorize) {
+  app.post('/v1/accounts/:id/keys', async (request, reply) => {
+    const clientId = await authorize(request, 'accounts:write')
+    const account = await ownedAccount(db, clientId, request.params)
+    const body = input.parse(request.body)
+    const key = body.type === 'RANDOM' ? randomUUID() : body.key
+    const created = await db.insertInto('pix_keys').values({ key, type: body.type, account_id: account.id })
+      .onConflict(oc => oc.column('key').doNothing()).returning(['key', 'type']).executeTakeFirst()
+    if (!created) throw new Problem(422, 'key-already-registered', 'Chave já cadastrada.')
+    return reply.code(201).send(created)
+  })
+}

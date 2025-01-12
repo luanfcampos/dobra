@@ -1,3 +1,4 @@
+import { registerKeys } from './modules/accounts/keys.ts'
 import { ZodError } from 'zod'
 import { registerAccounts } from './modules/accounts/accounts.ts'
 import { Problem } from './errors.ts'
@@ -52,6 +53,7 @@ export function createApp(options?: { db: Database, key: Uint8Array }) {
     app.register(async api => {
       const authorize = registerAuth(api, options.db, options.key)
       registerAccounts(api, options.db, authorize)
+      registerKeys(api, options.db, authorize)
     })
   }
   return app

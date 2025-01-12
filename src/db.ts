@@ -11,6 +11,7 @@ export function parseInt8(value: string) {
 pg.types.setTypeParser(pg.types.builtins.INT8, parseInt8)
 
 interface Tables {
+  pix_keys: { key: string, type: "EMAIL" | "PHONE" | "RANDOM", account_id: string }
   clients: { id: Generated<string>, name: string, scopes: string[], secret_hash: Buffer }
   accounts: {
     id: Generated<string>
