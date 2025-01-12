@@ -1,3 +1,5 @@
+import { ZodError } from 'zod'
+import { registerAccounts } from './modules/accounts/accounts.ts'
 import { Problem } from './errors.ts'
 import rateLimit from '@fastify/rate-limit'
 import { registerAuth } from './modules/auth/token.ts'
@@ -29,6 +31,9 @@ export function createApp(options?: { db: Database, key: Uint8Array }) {
   app.setErrorHandler((error, _request, reply) => {
     const status = error.statusCode
     reply.type('application/problem+json')
+    if (error instanceof ZodError) {
+      return reply.code(400).send(problem(400, 'invalid-input', 'Entrada inválida.'))
+    }
     if (error instanceof Problem) {
       return reply.code(error.statusCode).send(problem(error.statusCode, error.reason, error.message))
     }
@@ -45,7 +50,8 @@ export function createApp(options?: { db: Database, key: Uint8Array }) {
   if (options) {
     app.register(rateLimit, { global: false })
     app.register(async api => {
-      registerAuth(api, options.db, options.key)
+      const authorize = registerAuth(api, options.db, options.key)
+      registerAccounts(api, options.db, authorize)
     })
   }
   return app
