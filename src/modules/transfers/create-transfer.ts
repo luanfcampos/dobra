@@ -16,6 +16,7 @@ export interface Receipt {
 }
 
 interface Account {
+  daily_limit_cents: number
   balance_cents: number
   id: string
   kind: 'CUSTOMER' | 'SYSTEM'
@@ -82,6 +83,20 @@ async function resolveAccounts(tx: Database, client: string, input: Movement) {
   return { from: payer.id, to: target.account_id }
 }
 
+export async function dailySpending(db: Database, id: string, instant: Date) {
+  const [sum] = (await sql<{ total: number }>`
+    WITH day AS (
+      SELECT (${instant}::timestamptz AT TIME ZONE 'America/Sao_Paulo')::date AS local_date
+    )
+    SELECT COALESCE(SUM(amount_cents), 0)::bigint AS total FROM transfers, day
+    WHERE debit_account_id = ${id} AND type = 'TRANSFER'
+      AND created_at >= local_date::timestamp AT TIME ZONE 'America/Sao_Paulo'
+      AND created_at < (local_date + 1)::timestamp AT TIME ZONE 'America/Sao_Paulo'
+  `.execute(db)).rows
+  if (!sum) throw new Error('Missing daily sum')
+  return sum.total
+}
+
 export function createDeposit(db: Database, client: string, key: string, input: Deposit) {
   return createTransfer(db, client, key, { type: 'DEPOSIT', ...input, accountId: input.accountId.toLowerCase() })
 }
@@ -100,7 +115,7 @@ export async function createTransfer(db: Database, client: string, key: string, 
 
       const { from, to } = await resolveAccounts(tx, client, input)
       const { rows } = await sql<Account>`
-        SELECT id, kind, status, client_id, balance_cents FROM accounts
+        SELECT id, kind, status, client_id, balance_cents, daily_limit_cents FROM accounts
         WHERE id IN (${from}, ${to})
         ORDER BY id FOR NO KEY UPDATE
       `.execute(tx)
@@ -116,9 +131,16 @@ export async function createTransfer(db: Database, client: string, key: string, 
       if (debit.kind === 'CUSTOMER' && debit.balance_cents < amount) {
         throw new Problem(422, 'insufficient-funds', 'Saldo insuficiente.')
       }
+      const instant = new Date()
+      if (input.type === 'TRANSFER') {
+        const spent = await dailySpending(tx, debit.id, instant)
+        if (amount > debit.daily_limit_cents - spent) {
+          throw new Problem(422, 'daily-limit-exceeded', 'Limite diário excedido.')
+        }
+      }
       const [movement] = (await sql<{ id: string, created_at: Date }>`
         INSERT INTO transfers (type, debit_account_id, credit_account_id, amount_cents, description, created_at)
-        VALUES (${input.type}, ${debit.id}, ${credit.id}, ${amount}, ${description ?? null}, clock_timestamp())
+        VALUES (${input.type}, ${debit.id}, ${credit.id}, ${amount}, ${description ?? null}, ${instant})
         RETURNING id, created_at
       `.execute(tx)).rows
       if (!movement) throw new Error('Missing transfer')
