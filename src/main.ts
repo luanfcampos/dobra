@@ -1,3 +1,4 @@
+import { maintainKeys } from './modules/transfers/retention.ts'
 import { connect } from './db.ts'
 import { z } from 'zod'
 import { createApp } from './app.ts'
@@ -11,7 +12,13 @@ const config = z.object({
 
 const db = connect(config.DATABASE_URL)
 const app = createApp({ db, key: Buffer.from(config.JWT_SECRET, 'hex') })
-app.addHook('onClose', async () => db.destroy())
+const shutdown = new AbortController()
+const maintenance = maintainKeys(db, shutdown.signal)
+app.addHook('onClose', async () => {
+  shutdown.abort()
+  await maintenance
+  await db.destroy()
+})
 await app.listen({ host: config.HOST, port: config.PORT })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
