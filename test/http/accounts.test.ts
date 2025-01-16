@@ -50,3 +50,28 @@ test('normalizes simulated keys and enforces global uniqueness', async t => {
   assert.equal((await first({ type: 'PHONE', key: '+551123456789' })).statusCode, 400)
   assert.equal((await first({ type: 'EMAIL', key: 'ana@other.invalid' })).statusCode, 400)
 })
+
+test('hides foreign accounts from reads and key registration', async t => {
+  const { app, login } = await fixture(t)
+  const owner = await login('accounts:write', 'accounts:read')
+  const other = await login('accounts:write', 'accounts:read')
+  const account = await app.inject({ method: 'POST', url: '/v1/accounts', headers: owner })
+  const path = String(account.headers.location)
+  for (const url of [path, '/v1/accounts/' + randomUUID()]) {
+    const read = await app.inject({ url, headers: other })
+    const write = await app.inject({
+      method: 'POST', url: url + '/keys', headers: other,
+      payload: { type: 'EMAIL', key: 'demo@example.invalid' },
+    })
+    for (const response of [read, write]) {
+      assert.equal(response.statusCode, 404)
+      assert.equal(response.json().type, 'urn:dobra:problem:account-not-found')
+      assert.equal(response.body.includes(account.json().id), false)
+    }
+  }
+  const registered = await app.inject({
+    method: 'POST', url: path + '/keys', headers: owner,
+    payload: { type: 'EMAIL', key: 'demo@example.invalid' },
+  })
+  assert.equal(registered.statusCode, 201)
+})
