@@ -3,8 +3,8 @@ import { randomUUID } from 'node:crypto'
 import type { TestContext } from 'node:test'
 import { fixture } from './fixture.ts'
 
-export async function payments(t: TestContext) {
-  const context = await fixture(t)
+export async function payments(t: TestContext, poolSize = 10) {
+  const context = await fixture(t, poolSize)
   const { app, login } = context
   const admin = await login('admin')
   async function account(balance = 0) {
