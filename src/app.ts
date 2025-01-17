@@ -1,4 +1,4 @@
-import { registerDeposits } from './modules/transfers/deposits.ts'
+import { registerTransfers } from './modules/transfers/routes.ts'
 import { registerKeys } from './modules/accounts/keys.ts'
 import { ZodError } from 'zod'
 import { registerAccounts } from './modules/accounts/accounts.ts'
@@ -55,7 +55,7 @@ export function createApp(options?: { db: Database, key: Uint8Array }) {
       const authorize = registerAuth(api, options.db, options.key)
       registerAccounts(api, options.db, authorize)
       registerKeys(api, options.db, authorize)
-      registerDeposits(api, options.db, authorize)
+      registerTransfers(api, options.db, authorize)
     })
   }
   return app

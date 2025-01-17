@@ -8,14 +8,15 @@ interface Deposit {
   amountCents: number
 }
 
-interface Receipt {
+export interface Receipt {
   id: string
-  type: 'DEPOSIT'
+  type: 'DEPOSIT' | 'TRANSFER'
   amountCents: number
   createdAt: string
 }
 
 interface Account {
+  balance_cents: number
   id: string
   kind: 'CUSTOMER' | 'SYSTEM'
   status: 'ACTIVE' | 'BLOCKED'
@@ -59,42 +60,75 @@ async function postEntries(db: Database, transfer: string, debit: string, credit
   `.execute(db)
 }
 
-export async function createDeposit(db: Database, client: string, key: string, input: Deposit) {
-  const accountId = input.accountId.toLowerCase()
+type Movement =
+  | ({ type: 'DEPOSIT' } & Deposit)
+  | { type: 'TRANSFER', fromAccountId: string, toKey: string, amountCents: number, description?: string }
+
+const missing = () => new Problem(404, 'account-not-found', 'Conta não encontrada.')
+
+async function resolveAccounts(tx: Database, client: string, input: Movement) {
+  if (input.type === 'DEPOSIT') {
+    const system = await tx.selectFrom('accounts').select('id').where('kind', '=', 'SYSTEM')
+      .executeTakeFirstOrThrow()
+    return { from: system.id, to: input.accountId }
+  }
+  const payer = await tx.selectFrom('accounts').select('id').where('id', '=', input.fromAccountId)
+    .where('client_id', '=', client).where('kind', '=', 'CUSTOMER').executeTakeFirst()
+  if (!payer) throw missing()
+  const target = await tx.selectFrom('pix_keys').select('account_id')
+    .where('key', '=', input.toKey).executeTakeFirst()
+  if (!target) throw new Problem(422, 'key-not-found', 'Chave não encontrada.')
+  if (payer.id === target.account_id) throw new Problem(422, 'same-account', 'Contas devem ser distintas.')
+  return { from: payer.id, to: target.account_id }
+}
+
+export function createDeposit(db: Database, client: string, key: string, input: Deposit) {
+  return createTransfer(db, client, key, { type: 'DEPOSIT', ...input, accountId: input.accountId.toLowerCase() })
+}
+
+export async function createTransfer(db: Database, client: string, key: string, input: Movement) {
   const amount = input.amountCents
-  const hash = createHash('sha256').update(JSON.stringify(['DEPOSIT', accountId, amount])).digest()
+  const description = input.type === 'TRANSFER' ? input.description : undefined
+  const canonical = input.type === 'DEPOSIT' ? [input.type, input.accountId, amount]
+    : [input.type, input.fromAccountId, input.toKey, amount, description]
+  const hash = createHash('sha256').update(JSON.stringify(canonical)).digest()
   try {
     return await db.transaction().setIsolationLevel('read committed').execute(async tx => {
       await sql`SET LOCAL lock_timeout = '2s'`.execute(tx)
       const replay = await reserve(tx, client, key, hash)
       if (replay) return replay
 
+      const { from, to } = await resolveAccounts(tx, client, input)
       const { rows } = await sql<Account>`
-        SELECT id, kind, status, client_id FROM accounts
-        WHERE kind = 'SYSTEM' OR id = ${accountId}
+        SELECT id, kind, status, client_id, balance_cents FROM accounts
+        WHERE id IN (${from}, ${to})
         ORDER BY id FOR NO KEY UPDATE
       `.execute(tx)
-      const debit = rows.find(row => row.kind === 'SYSTEM')
-      const credit = rows.find(row => row.kind === 'CUSTOMER' && row.id === accountId)
-      if (!debit) throw new Error('Missing SYSTEM')
-      if (!credit) throw new Problem(404, 'account-not-found', 'Conta não encontrada.')
+      const debit = rows.find(row => row.id === from)
+      const credit = rows.find(row => row.id === to)
+      if (!debit || credit?.kind !== 'CUSTOMER') throw missing()
+      if (input.type === 'DEPOSIT' ? debit.kind !== 'SYSTEM'
+        : debit.kind !== 'CUSTOMER' || debit.client_id !== client) throw missing()
       if (debit.status !== 'ACTIVE' || credit.status !== 'ACTIVE') {
         throw new Problem(422, 'account-blocked', 'Conta bloqueada.')
       }
 
+      if (debit.kind === 'CUSTOMER' && debit.balance_cents < amount) {
+        throw new Problem(422, 'insufficient-funds', 'Saldo insuficiente.')
+      }
       const [movement] = (await sql<{ id: string, created_at: Date }>`
-        INSERT INTO transfers (type, debit_account_id, credit_account_id, amount_cents, created_at)
-        VALUES ('DEPOSIT', ${debit.id}, ${credit.id}, ${amount}, clock_timestamp())
+        INSERT INTO transfers (type, debit_account_id, credit_account_id, amount_cents, description, created_at)
+        VALUES (${input.type}, ${debit.id}, ${credit.id}, ${amount}, ${description ?? null}, clock_timestamp())
         RETURNING id, created_at
       `.execute(tx)).rows
       if (!movement) throw new Error('Missing transfer')
       await postEntries(tx, movement.id, debit.id, credit.id, amount)
       const receipt: Receipt = {
-        id: movement.id, type: 'DEPOSIT', amountCents: amount, createdAt: movement.created_at.toISOString(),
+        id: movement.id, type: input.type, amountCents: amount, createdAt: movement.created_at.toISOString(),
       }
-      const event = { transferId: movement.id, accountId, clientId: credit.client_id, amountCents: amount }
+      const event = { transferId: movement.id, debitAccountId: from, creditAccountId: to, amountCents: amount }
       await sql`
-        INSERT INTO outbox_events (type, payload) VALUES ('deposit.created', ${JSON.stringify(event)}::jsonb)
+        INSERT INTO outbox_events (type, payload) VALUES (${input.type.toLowerCase() + '.created'}, ${JSON.stringify(event)}::jsonb)
       `.execute(tx)
       await sql`
         UPDATE idempotency_keys SET response_status = 201, response_body = ${JSON.stringify(receipt)}::jsonb
