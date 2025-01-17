@@ -1,3 +1,5 @@
+import { sql } from 'kysely'
+import { Problem } from '../../errors.ts'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { z } from 'zod'
 import type { Database } from '../../db.ts'
@@ -40,5 +42,19 @@ export function registerTransfers(app: FastifyInstance, db: Database, authorize:
     return sendReceipt(reply, await createTransfer(db, client, requestKey(request), {
       type: 'TRANSFER', ...transferInput.parse(request.body),
     }))
+  })
+
+  app.get('/v1/transfers/:id', async request => {
+    const client = await authorize(request, 'transfers:read')
+    const { id } = z.object({ id: z.string().uuid() }).parse(request.params)
+    const [receipt] = (await sql<Receipt>`
+      SELECT t.id, t.type, t.amount_cents AS "amountCents", t.created_at AS "createdAt"
+      FROM transfers t WHERE t.id = ${id} AND EXISTS (
+        SELECT 1 FROM accounts a WHERE a.client_id = ${client}
+          AND a.id IN (t.debit_account_id, t.credit_account_id)
+      )
+    `.execute(db)).rows
+    if (!receipt) throw new Problem(404, 'transfer-not-found', 'Operação não encontrada.')
+    return receipt
   })
 }

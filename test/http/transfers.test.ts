@@ -4,11 +4,14 @@ import test from 'node:test'
 import { payments } from '../payments.ts'
 
 test('transfers by normalized key and protects the payer', async t => {
-  const { account, pay, balance, owner } = await payments(t)
+  const { account, pay, balance, owner, app: api } = await payments(t)
   const a = await account(500)
   const b = await account()
   const result = await pay(a, { ...b, key: b.key.toUpperCase() }, 200)
   assert.equal(result.statusCode, 201)
+  const read = (headers: typeof a.headers) => api.inject({ url: String(result.headers.location), headers })
+  for (const party of [a,b]) assert.deepEqual((await read(party.headers)).json(), result.json())
+  assert.equal((await read((await account()).headers)).statusCode, 404)
   assert.equal(result.json().type, 'TRANSFER')
   assert.equal(await balance(a), 300)
   assert.equal(await balance(b), 200)
