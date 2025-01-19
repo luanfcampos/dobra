@@ -57,4 +57,17 @@ export function registerTransfers(app: FastifyInstance, db: Database, authorize:
     if (!receipt) throw new Problem(404, 'transfer-not-found', 'Operação não encontrada.')
     return receipt
   })
+
+  app.post('/v1/transfers/:id/refunds', async (request, reply) => {
+    const client = await authorize(request, 'transfers:write')
+    const { id } = z.object({ id: z.string().uuid().toLowerCase() }).parse(request.params)
+    const body = refundInput.parse(request.body)
+    return sendReceipt(reply, await createTransfer(db, client, requestKey(request), {
+      type: 'REFUND', originalId: id, amountCents: body.amountCents,
+    }))
+  })
 }
+
+const refundInput = z.object({
+  amountCents: z.number().int().positive().safe().optional(),
+}).strict().default({})
