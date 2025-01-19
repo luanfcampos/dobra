@@ -1,3 +1,4 @@
+import { sql } from 'kysely'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { FastifyInstance } from 'fastify'
@@ -33,4 +34,26 @@ test('refunds partial amounts then replays the final remainder', async t => {
   assert.equal((await refund()).json().type, 'urn:dobra:problem:already-refunded')
   assert.equal(await balance(a), 10000)
   assert.equal(await balance(b), 0)
+})
+
+test('rejects invalid origins and checks funds without reopening daily limits', async t => {
+  const { account, owner, db, pay, app } = await payments(t)
+  const a = await account(2000)
+  const b = await account()
+  const c = await account()
+  const [deposit] = (await sql<{id: string}>`SELECT id FROM transfers WHERE type='DEPOSIT'`.execute(db)).rows
+  assert.ok(deposit)
+  const invalid = 'urn:dobra:problem:not-refundable'
+  assert.equal((await refunds(app, a.headers, deposit.id)()).json().type, invalid)
+  await owner.updateTable('accounts').set({ daily_limit_cents: 1000 }).execute()
+  const original = await pay(a, b, 1000)
+  const refund = refunds(app, b.headers, original.json().id)
+  assert.equal((await pay(b, c, 600)).statusCode, 201)
+  assert.equal((await refund()).json().type, 'urn:dobra:problem:insufficient-funds')
+  const partial = await refund(400)
+  assert.equal(partial.statusCode, 201)
+  assert.equal((await refunds(app, a.headers, partial.json().id)()).json().type, invalid)
+  assert.equal((await pay(a, b, 1)).json().type, 'urn:dobra:problem:daily-limit-exceeded')
+  assert.equal((await pay(c, b, 400)).statusCode, 201)
+  assert.equal((await pay(b, c, 400)).statusCode, 201)
 })
