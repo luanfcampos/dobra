@@ -1,3 +1,4 @@
+import { pruneKeys } from '../../src/modules/transfers/retention.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { sql } from 'kysely'
@@ -22,4 +23,12 @@ test('posts a balanced deposit with one event and one receipt', async t => {
   ])
   assert.deepEqual((await sql`SELECT type, payload->>'transferId' AS id FROM outbox_events`.execute(db)).rows,
     [{ type: 'deposit.created', id: receipt.id }])
+  await createDeposit(db, client_id, 'recent', input)
+  await createDeposit(db, client_id, 'old', input)
+  await sql`UPDATE idempotency_keys SET created_at = now() - interval '169 hours'
+    WHERE key IN ('demo','old')`.execute(owner)
+  assert.equal(await pruneKeys(db, 1), 1)
+  assert.equal(await pruneKeys(db), 1)
+  assert.equal(await pruneKeys(db), 0)
+  assert.deepEqual((await sql`SELECT key FROM idempotency_keys`.execute(db)).rows, [{ key: 'recent' }])
 })
