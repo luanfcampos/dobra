@@ -1,3 +1,4 @@
+import { sql } from 'kysely'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import type { Database } from '../../db.ts'
@@ -29,4 +30,28 @@ export function registerAccounts(app: FastifyInstance, db: Database, authorize: 
     const clientId = await authorize(request, 'accounts:read')
     return ownedAccount(db, clientId, request.params)
   })
+
+  app.get('/v1/accounts/:id/statement', async request => {
+    const client = await authorize(request, 'accounts:read')
+    const account = await ownedAccount(db, client, request.params)
+    const { cursor, limit } = statementQuery.parse(request.query)
+    const { rows } = await sql<{
+      id: number, transferId: string, direction: 'D' | 'C', amountCents: number,
+      balanceAfterCents: number, createdAt: Date
+    }>`
+      SELECT id, transfer_id AS "transferId", direction, amount_cents AS "amountCents",
+        balance_after_cents AS "balanceAfterCents", created_at AS "createdAt"
+      FROM ledger_entries WHERE account_id = ${account.id}
+        ${cursor ? sql`AND id < ${cursor}` : sql``}
+      ORDER BY id DESC LIMIT ${limit + 1}
+    `.execute(db)
+    const items = rows.slice(0, limit)
+    return { items, nextCursor: rows.length > limit ? String(items.at(-1)?.id) : null }
+  })
 }
+
+const positive = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive().safe())
+const statementQuery = z.object({
+  cursor: positive.optional(),
+  limit: positive.pipe(z.number().max(100)).default('20'),
+}).strict()
