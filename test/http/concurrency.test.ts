@@ -1,3 +1,4 @@
+import { sql } from 'kysely'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { payments } from '../payments.ts'
@@ -20,4 +21,28 @@ test('serializes competing debits before checking available funds and limits', a
     assert.equal(await balance(b), expected * 1000)
     t.diagnostic(`${reason}: ${accepted.length} accepted, ${rejected.length} rejected`)
   }
+})
+
+test('commits one transfer for twenty simultaneous identical requests', async t => {
+  const { account, pay, db, balance } = await payments(t)
+  const a = await account(10000)
+  const b = await account()
+  const responses = await Promise.all(Array.from({ length: 20 }, () => pay(a, b, 1000, 'shared')))
+  for (const response of responses) {
+    assert.equal(response.statusCode, 201)
+    assert.equal(response.body, responses[0]?.body)
+    assert.equal(response.headers.location, responses[0]?.headers.location)
+  }
+  const conflict = await pay(a, b, 1001, 'shared')
+  assert.equal(conflict.statusCode, 422)
+  assert.equal(conflict.json().type, 'urn:dobra:problem:idempotency-key-reused')
+  assert.equal(await balance(a), 9000)
+  assert.equal(await balance(b), 1000)
+  const counts = await sql`
+    SELECT (SELECT count(*) FROM transfers WHERE type = 'TRANSFER') AS movements,
+      (SELECT count(*) FROM ledger_entries l JOIN transfers t ON t.id=l.transfer_id
+        WHERE t.type = 'TRANSFER') AS entries,
+      (SELECT count(*) FROM outbox_events WHERE type = 'transfer.created') AS events
+  `.execute(db)
+  assert.deepEqual(counts.rows, [{ movements: 1, entries: 2, events: 1 }])
 })
