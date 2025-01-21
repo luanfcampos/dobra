@@ -1,3 +1,4 @@
+import { contract, pathId } from '../../contract.ts'
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -7,8 +8,8 @@ import type { Authorize } from '../auth/token.ts'
 import { ownedAccount } from './accounts.ts'
 
 const email = z.string().trim().toLowerCase().max(77).email().endsWith('@example.invalid')
-const phone = z.string().max(32).transform(value => value.replace(/[ ()-]/g, ''))
-  .pipe(z.string().regex(/^\+000\d{10}$/))
+const phone = z.string().max(32).regex(/^\+000(?:[ ()-]*\d){10}[ ()-]*$/)
+  .transform(value => value.replace(/[ ()-]/g, ''))
 export const paymentKey = z.union([email, phone, z.string().uuid().toLowerCase()])
 const input = z.discriminatedUnion('type', [
   z.object({ type: z.literal('EMAIL'), key: email }).strict(),
@@ -17,7 +18,11 @@ const input = z.discriminatedUnion('type', [
 ])
 
 export function registerKeys(app: FastifyInstance, db: Database, authorize: Authorize) {
-  app.post('/v1/accounts/:id/keys', async (request, reply) => {
+  app.post('/v1/accounts/:id/keys', { schema: contract({
+    summary: 'Cadastrar chave fictícia', scope: 'accounts:write', params: pathId, body: input,
+    example: { type: 'EMAIL', key: 'ana@example.invalid' }, status: 201, errors: [404, 422],
+    output: z.object({ key: z.string(), type: z.enum(['EMAIL', 'PHONE', 'RANDOM']) }),
+  }) }, async (request, reply) => {
     const clientId = await authorize(request, 'accounts:write')
     const account = await ownedAccount(db, clientId, request.params)
     const body = input.parse(request.body)

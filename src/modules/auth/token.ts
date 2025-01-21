@@ -1,3 +1,4 @@
+import { contract } from '../../contract.ts'
 import { timingSafeEqual } from 'node:crypto'
 import { SignJWT, jwtVerify } from 'jose'
 import { z } from 'zod'
@@ -15,6 +16,10 @@ const unauthorized = () => new Problem(401, 'unauthorized', 'Credenciais inváli
 
 export function registerAuth(app: FastifyInstance, db: Database, key: Uint8Array) {
   app.post('/v1/auth/token', {
+    schema: contract({
+      summary: 'Emitir token válido por 15 minutos', body: credentials,
+      output: z.object({ access_token: z.string(), token_type: z.literal('Bearer'), expires_in: z.literal(900) }),
+    }),
     config: { rateLimit: { max: 10, timeWindow: 60000 } },
     onRequest: async (_request, reply) => { reply.header('Cache-Control', 'no-store') },
   }, async request => {

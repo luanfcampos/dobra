@@ -1,3 +1,7 @@
+import swagger from '@fastify/swagger'
+import swaggerUi from '@fastify/swagger-ui'
+import { serializerCompiler } from 'fastify-type-provider-zod'
+import { describeRoute } from './contract.ts'
 import { registerTransfers } from './modules/transfers/routes.ts'
 import { registerKeys } from './modules/accounts/keys.ts'
 import { ZodError } from 'zod'
@@ -50,8 +54,18 @@ export function createApp(options?: { db: Database, key: Uint8Array }) {
     return { status: 'ok' }
   })
   if (options) {
+    app.register(swagger, {
+      openapi: {
+        openapi: '3.0.3',
+        info: { title: 'Dobra', version: '1.0.0', description: 'Simulação educacional sem dinheiro real.' },
+        components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
+      },
+      transform: describeRoute,
+    })
+    app.register(swaggerUi, { routePrefix: '/docs', uiConfig: { validatorUrl: null } })
     app.register(rateLimit, { global: false })
     app.register(async api => {
+      api.setSerializerCompiler(serializerCompiler)
       const authorize = registerAuth(api, options.db, options.key)
       registerAccounts(api, options.db, authorize)
       registerKeys(api, options.db, authorize)
