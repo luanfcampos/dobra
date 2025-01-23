@@ -8,13 +8,13 @@ import { connect } from '../src/db.ts'
 import { createClient } from '../src/modules/auth/clients.ts'
 import type { Scope } from '../src/modules/auth/clients.ts'
 
-export async function fixture(t: TestContext) {
+export async function fixture(t: TestContext, poolSize = 10) {
   const container = await new LocalPostgres().withPassword(password()).start()
   const admin = container.getConnectionUri()
   const migration = password()
   const runtime = password()
   const owner = connect(roleUrl(admin, 'migrator', migration))
-  const db = connect(roleUrl(admin, 'app', runtime))
+  const db = connect(roleUrl(admin, 'app', runtime), poolSize)
   const key = randomBytes(32)
   const app = createApp({ db, key })
   t.after(async () => {

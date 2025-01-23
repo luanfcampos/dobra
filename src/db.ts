@@ -24,8 +24,8 @@ interface Tables {
 }
 export type Database = Kysely<Tables>
 
-export function connect(connectionString: string) {
-  const pool = new pg.Pool({ connectionString })
+export function connect(connectionString: string, max = 10) {
+  const pool = new pg.Pool({ connectionString, max })
   return new Kysely<Tables>({
     dialect: new PostgresDialect({ pool }),
   })
