@@ -1,3 +1,4 @@
+import { supervise } from './infra/rabbit.ts'
 import { maintainKeys } from './modules/transfers/retention.ts'
 import { connect } from './db.ts'
 import { z } from 'zod'
@@ -5,6 +6,7 @@ import { createApp } from './app.ts'
 
 const config = z.object({
   DATABASE_URL: z.string().url(),
+  RABBITMQ_URL: z.string().url(),
   JWT_SECRET: z.string().regex(/^[0-9a-f]{64}$/),
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -14,9 +16,10 @@ const db = connect(config.DATABASE_URL)
 const app = createApp({ db, key: Buffer.from(config.JWT_SECRET, 'hex') })
 const shutdown = new AbortController()
 const maintenance = maintainKeys(db, shutdown.signal)
+const messaging = supervise(config.RABBITMQ_URL, shutdown.signal)
 app.addHook('onClose', async () => {
   shutdown.abort()
-  await maintenance
+  await Promise.all([maintenance, messaging])
   await db.destroy()
 })
 await app.listen({ host: config.HOST, port: config.PORT })
