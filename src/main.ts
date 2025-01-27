@@ -1,3 +1,5 @@
+import { publisher } from './infra/publish.ts'
+import { relay } from './modules/outbox/relay.ts'
 import { supervise } from './infra/rabbit.ts'
 import { maintainKeys } from './modules/transfers/retention.ts'
 import { connect } from './db.ts'
@@ -16,7 +18,8 @@ const db = connect(config.DATABASE_URL)
 const app = createApp({ db, key: Buffer.from(config.JWT_SECRET, 'hex') })
 const shutdown = new AbortController()
 const maintenance = maintainKeys(db, shutdown.signal)
-const messaging = supervise(config.RABBITMQ_URL, shutdown.signal)
+const messaging = supervise(config.RABBITMQ_URL, shutdown.signal, (broker, signal) =>
+  relay(db, publisher(broker.channel), signal))
 app.addHook('onClose', async () => {
   shutdown.abort()
   await Promise.all([maintenance, messaging])
