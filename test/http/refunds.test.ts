@@ -57,3 +57,22 @@ test('rejects invalid origins and checks funds without reopening daily limits', 
   assert.equal((await pay(c, b, 400)).statusCode, 201)
   assert.equal((await pay(b, c, 400)).statusCode, 201)
 })
+
+test('accepts exactly three concurrent refunds of 3000 against 10000', async t => {
+  const { account, pay, balance, app, db } = await payments(t)
+  const a = await account(10000)
+  const b = await account()
+  const original = await pay(a, b, 10000)
+  const refund = refunds(app, b.headers, original.json().id)
+  const responses = await Promise.all(Array.from({ length: 10 }, () => refund(3000)))
+  assert.equal(responses.filter(r => r.statusCode === 201).length, 3)
+  assert.equal(responses.filter(r => r.statusCode === 422 &&
+    r.json().type === 'urn:dobra:problem:refund-exceeds-remaining').length, 7)
+  assert.equal(await balance(a), 9000)
+  assert.equal(await balance(b), 1000)
+  assert.equal((await refund()).json().amountCents, 1000)
+  assert.equal(await balance(a), 10000)
+  assert.equal(await balance(b), 0)
+  const events = await sql`SELECT id FROM outbox_events WHERE type='refund.created'`.execute(db)
+  assert.equal(events.rows.length, 4)
+})
