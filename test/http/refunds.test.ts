@@ -76,3 +76,24 @@ test('accepts exactly three concurrent refunds of 3000 against 10000', async t =
   const events = await sql`SELECT id FROM outbox_events WHERE type='refund.created'`.execute(db)
   assert.equal(events.rows.length, 4)
 })
+
+test('enforces the ninety-day deadline and leaves the original unchanged', async t => {
+  const { account, pay, app, owner, balance } = await payments(t)
+  const a = await account(10000)
+  const b = await account()
+  const id = (await pay(a, b, 10000)).json().id
+  const refund = refunds(app, b.headers, id)
+  await sql`UPDATE transfers SET created_at = now() - interval '90 days' + interval '1 minute'
+    WHERE id = ${id}`.execute(owner)
+  const read = () => sql`SELECT * FROM transfers WHERE id = ${id}`.execute(owner)
+  const before = await read()
+  assert.equal((await refund(1000, 'partial')).statusCode, 201)
+  assert.deepEqual((await read()).rows, before.rows)
+  await sql`UPDATE transfers SET created_at = now() - interval '90 days' - interval '1 minute'
+    WHERE id = ${id}`.execute(owner)
+  const expired = await refund()
+  assert.equal(expired.statusCode, 422)
+  assert.equal(expired.json().type, 'urn:dobra:problem:refund-expired')
+  assert.equal((await refund(1000, 'partial')).statusCode, 201)
+  assert.equal(await balance(b), 9000)
+})
