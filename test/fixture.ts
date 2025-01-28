@@ -32,5 +32,5 @@ export async function fixture(t: TestContext, poolSize = 10) {
     assert.equal(response.statusCode, 200)
     return { authorization: 'Bearer ' + response.json().access_token }
   }
-  return { app, owner, db, key, issue, login }
+  return { app, owner, db, key, issue, login, databaseUrl: roleUrl(admin, 'app', runtime) }
 }
