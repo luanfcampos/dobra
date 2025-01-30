@@ -4,9 +4,9 @@ import { randomBytes } from 'node:crypto'
 import { createApp } from '../../src/app.ts'
 import { connect } from '../../src/db.ts'
 
-test('serves Swagger UI and nine documented operations', async t => {
+test('serves Swagger UI and ten documented operations', async t => {
   const db = connect('postgres://127.0.0.1/dobra')
-  const app = createApp({ db, key: randomBytes(32) })
+  const app = createApp({ db, key: randomBytes(32), webhookKey: randomBytes(32) })
   t.after(async () => { await app.close(); await db.destroy() })
   const page = await app.inject('/docs')
   assert.equal(page.statusCode, 200)
@@ -14,7 +14,8 @@ test('serves Swagger UI and nine documented operations', async t => {
   const spec = (await app.inject('/docs/json')).json()
   assert.equal(spec.openapi, '3.0.3')
   assert.equal(spec.components.securitySchemes.bearerAuth.scheme, 'bearer')
-  assert.equal(Object.keys(spec.paths).length, 9)
+  assert.equal(Object.keys(spec.paths).length, 10)
+  assert.ok(spec.paths["/v1/webhook-endpoints"].post)
   for (const path of Object.keys(spec.paths)) {
     const operation = spec.paths[path].get ?? spec.paths[path].post
     assert.ok(operation.responses[400].content['application/problem+json'])

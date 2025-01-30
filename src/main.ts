@@ -10,12 +10,14 @@ const config = z.object({
   DATABASE_URL: z.string().url(),
   RABBITMQ_URL: z.string().url(),
   JWT_SECRET: z.string().regex(/^[0-9a-f]{64}$/),
+  WEBHOOK_KEY: z.string().regex(/^[0-9a-f]{64}$/),
   HOST: z.string().min(1).default('127.0.0.1'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
 }).parse(process.env)
 
 const db = connect(config.DATABASE_URL)
-const app = createApp({ db, key: Buffer.from(config.JWT_SECRET, 'hex') })
+const webhookKey = Buffer.from(config.WEBHOOK_KEY, 'hex')
+const app = createApp({ db, key: Buffer.from(config.JWT_SECRET, 'hex'), webhookKey })
 const shutdown = new AbortController()
 const maintenance = maintainKeys(db, shutdown.signal)
 const messaging = supervise(config.RABBITMQ_URL, shutdown.signal, (broker, signal) =>

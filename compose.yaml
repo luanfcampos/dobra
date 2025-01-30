@@ -47,6 +47,7 @@ services:
       RABBITMQ_URL: amqp://dobra:${RABBITMQ_PASSWORD:?}@broker:5672
       HOST: 0.0.0.0
       JWT_SECRET: ${JWT_SECRET:?}
+      WEBHOOK_KEY: ${WEBHOOK_KEY:?}
       DATABASE_URL: postgres://app:${APP_PASSWORD:?}@db/dobra
     ports:
       - "127.0.0.1:3000:3000"

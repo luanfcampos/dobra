@@ -1,3 +1,5 @@
+import { registerWebhooks } from './modules/webhooks/register.ts'
+import type { Resolve } from './modules/webhooks/destination.ts'
 import swagger from '@fastify/swagger'
 import swaggerUi from '@fastify/swagger-ui'
 import { serializerCompiler } from 'fastify-type-provider-zod'
@@ -25,7 +27,7 @@ function problem(status: number, reason: string, detail: string) {
   }
 }
 
-export function createApp(options?: { db: Database, key: Uint8Array }) {
+export function createApp(options?: { db: Database, key: Uint8Array, webhookKey: Buffer, resolve?: Resolve }) {
   const app = Fastify({
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   })
@@ -70,6 +72,7 @@ export function createApp(options?: { db: Database, key: Uint8Array }) {
       registerAccounts(api, options.db, authorize)
       registerKeys(api, options.db, authorize)
       registerTransfers(api, options.db, authorize)
+      registerWebhooks(api, options.db, authorize, options.webhookKey, options.resolve)
     })
   }
   return app
