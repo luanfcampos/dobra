@@ -1,3 +1,4 @@
+import { accountOutput, contract, pathId, statementOutput } from '../../contract.ts'
 import { sql } from 'kysely'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -6,10 +7,10 @@ import { Problem } from '../../errors.ts'
 import type { Authorize } from '../auth/token.ts'
 
 const fields = ['id', 'balance_cents as balanceCents', 'daily_limit_cents as dailyLimitCents', 'status'] as const
-const params = z.object({ id: z.string().uuid() })
+const newAccount = z.object({}).strict().optional()
 
 export async function ownedAccount(db: Database, clientId: string, input: unknown) {
-  const { id } = params.parse(input)
+  const { id } = pathId.parse(input)
   const account = await db.selectFrom('accounts').select(fields)
     .where('id', '=', id).where('client_id', '=', clientId).where('kind', '=', 'CUSTOMER')
     .executeTakeFirst()
@@ -18,20 +19,28 @@ export async function ownedAccount(db: Database, clientId: string, input: unknow
 }
 
 export function registerAccounts(app: FastifyInstance, db: Database, authorize: Authorize) {
-  app.post('/v1/accounts', async (request, reply) => {
+  app.post('/v1/accounts', { schema: contract({
+    summary: 'Criar conta zerada', scope: 'accounts:write', body: newAccount,
+    example: {}, output: accountOutput, status: 201,
+  }) }, async (request, reply) => {
     const clientId = await authorize(request, 'accounts:write')
-    z.object({}).strict().optional().parse(request.body)
+    newAccount.parse(request.body)
     const account = await db.insertInto('accounts').values({ client_id: clientId })
       .returning(fields).executeTakeFirstOrThrow()
     return reply.code(201).header('Location', `/v1/accounts/${account.id}`).send(account)
   })
 
-  app.get('/v1/accounts/:id', async request => {
+  app.get('/v1/accounts/:id', { schema: contract({
+    summary: 'Consultar conta', scope: 'accounts:read', params: pathId, output: accountOutput, errors: [404],
+  }) }, async request => {
     const clientId = await authorize(request, 'accounts:read')
     return ownedAccount(db, clientId, request.params)
   })
 
-  app.get('/v1/accounts/:id/statement', async request => {
+  app.get('/v1/accounts/:id/statement', { schema: contract({
+    summary: 'Consultar extrato em ordem decrescente', scope: 'accounts:read', params: pathId,
+    querystring: statementQuery, output: statementOutput, errors: [404],
+  }) }, async request => {
     const client = await authorize(request, 'accounts:read')
     const account = await ownedAccount(db, client, request.params)
     const { cursor, limit } = statementQuery.parse(request.query)
@@ -50,8 +59,7 @@ export function registerAccounts(app: FastifyInstance, db: Database, authorize: 
   })
 }
 
-const positive = z.string().regex(/^[1-9]\d*$/).transform(Number).pipe(z.number().int().positive().safe())
 const statementQuery = z.object({
-  cursor: positive.optional(),
-  limit: positive.pipe(z.number().max(100)).default('20'),
+  cursor: z.string().regex(/^[1-9]\d*$/).transform(Number).refine(Number.isSafeInteger).optional(),
+  limit: z.string().regex(/^([1-9]\d?|100)$/).default('20').transform(Number),
 }).strict()
