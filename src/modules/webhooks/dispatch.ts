@@ -1,0 +1,26 @@
+import { sql } from 'kysely'
+import type { Database } from '../../db.ts'
+import type { Publish, Task } from '../../infra/publish.ts'
+import { deadLetters, deliveries } from '../../infra/rabbit.ts'
+
+export async function dispatchNext(db: Database, send: Publish, now = new Date()) {
+  return db.transaction().execute(async tx => {
+    const [row] = (await sql<Task & { attempts: number }>`
+      SELECT event_id AS "eventId", endpoint_id AS "endpointId", attempts
+      FROM webhook_deliveries
+      WHERE (dispatch_pending AND next_attempt_at <= ${now})
+         OR (status = 'PENDING' AND lease_until <= ${now})
+      ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED
+    `.execute(tx)).rows
+    if (!row) return false
+    const { eventId, endpointId, attempts } = row
+    const terminal = attempts >= 5
+    await send(terminal ? deadLetters : deliveries, { eventId, endpointId })
+    await sql`
+      UPDATE webhook_deliveries SET dispatch_pending = false, lease_until = NULL,
+        status = ${terminal ? 'DEAD' : 'PENDING'}
+      WHERE event_id = ${eventId} AND endpoint_id = ${endpointId}
+    `.execute(tx)
+    return true
+  })
+}
