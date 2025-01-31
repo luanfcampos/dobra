@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import amqp from 'amqplib'
 
 export const deliveries = 'dobra.webhooks'
@@ -24,3 +25,25 @@ export async function openBroker(url: string) {
 }
 
 export type Broker = Awaited<ReturnType<typeof openBroker>>
+
+export async function supervise(url: string, shutdown: AbortSignal,
+  run: (broker: Broker, signal: AbortSignal) => Promise<void> = async (_, signal) => {
+    if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
+  }) {
+  let delay = 250
+  while (!shutdown.aborted) {
+    let broker: Broker | undefined
+    const started = Date.now()
+    try {
+      broker = await openBroker(url)
+      await run(broker, AbortSignal.any([shutdown, broker.disconnected]))
+    } catch {
+      if (!shutdown.aborted) console.error('RabbitMQ session interrupted')
+    } finally {
+      await broker?.connection.close().catch(() => {})
+    }
+    if (Date.now() - started > 30000) delay = 250
+    await sleep(delay, undefined, { signal: shutdown }).catch(() => {})
+    delay = Math.min(delay * 2, 30000)
+  }
+}

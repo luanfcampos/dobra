@@ -22,13 +22,29 @@ services:
       MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?}
       APP_PASSWORD: ${APP_PASSWORD:?}
     command: ["node", "--experimental-strip-types", "scripts/migrate.ts"]
+  broker:
+    image: rabbitmq:4.0.5@sha256:972a5a2d970bd89f1bf25fb14ad1594df43a4f9b97b31aae6de37a3f2a7c25f4
+    hostname: broker
+    environment:
+      RABBITMQ_DEFAULT_USER: dobra
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    volumes:
+      - messages:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
   api:
     image: dobra:local
     pull_policy: never
     depends_on:
+      broker:
+        condition: service_healthy
       migrate:
         condition: service_completed_successfully
     environment:
+      RABBITMQ_URL: amqp://dobra:${RABBITMQ_PASSWORD:?}@broker:5672
       HOST: 0.0.0.0
       JWT_SECRET: ${JWT_SECRET:?}
       DATABASE_URL: postgres://app:${APP_PASSWORD:?}@db/dobra
@@ -41,3 +57,4 @@ services:
       retries: 20
 volumes:
   data:
+  messages:
