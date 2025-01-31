@@ -1,3 +1,4 @@
+import { consume } from './modules/webhooks/consumer.ts'
 import { publisher } from './infra/publish.ts'
 import { relay } from './modules/outbox/relay.ts'
 import { supervise } from './infra/rabbit.ts'
@@ -22,9 +23,11 @@ const shutdown = new AbortController()
 const maintenance = maintainKeys(db, shutdown.signal)
 const messaging = supervise(config.RABBITMQ_URL, shutdown.signal, (broker, signal) =>
   relay(db, publisher(broker.channel), signal))
+const consumer = supervise(config.RABBITMQ_URL, shutdown.signal, (broker, signal) =>
+  consume(broker.channel, db, webhookKey, signal))
 app.addHook('onClose', async () => {
   shutdown.abort()
-  await Promise.all([maintenance, messaging])
+  await Promise.all([maintenance, messaging, consumer])
   await db.destroy()
 })
 await app.listen({ host: config.HOST, port: config.PORT })
