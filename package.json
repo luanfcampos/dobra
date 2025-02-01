@@ -34,6 +34,7 @@
     "@fastify/swagger-ui": "5.2.0",
     "amqplib": "0.10.5",
     "ipaddr.js": "2.2.0",
-    "standardwebhooks": "1.0.0"
+    "standardwebhooks": "1.0.0",
+    "pino": "9.6.0"
   }
 }

@@ -1,3 +1,5 @@
+import { logger } from './infra/logger.ts'
+import type { Logger } from 'pino'
 import { registerWebhooks } from './modules/webhooks/register.ts'
 import type { Resolve } from './modules/webhooks/destination.ts'
 import swagger from '@fastify/swagger'
@@ -27,9 +29,14 @@ function problem(status: number, reason: string, detail: string) {
   }
 }
 
-export function createApp(options?: { db: Database, key: Uint8Array, webhookKey: Buffer, resolve?: Resolve }) {
+export function createApp(options?: { db: Database, key: Uint8Array, webhookKey: Buffer, resolve?: Resolve, log?: Logger }) {
   const app = Fastify({
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
+  })
+
+  app.addHook("onResponse", async (request, reply) => {
+    (options?.log ?? logger).info({ method: request.method, route: request.routeOptions.url ?? "unknown",
+      status: reply.statusCode, duration_ms: reply.elapsedTime }, "HTTP request completed")
   })
 
   app.setNotFoundHandler((_request, reply) =>
