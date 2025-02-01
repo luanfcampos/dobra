@@ -1,3 +1,4 @@
+import { traced } from '../../infra/telemetry.ts'
 import { sql } from 'kysely'
 import type { Database } from '../../db.ts'
 import type { Publish, Task } from '../../infra/publish.ts'
@@ -15,7 +16,11 @@ export async function dispatchNext(db: Database, send: Publish, now = new Date()
     if (!row) return false
     const { eventId, endpointId, attempts } = row
     const terminal = attempts >= 5
-    await send(terminal ? deadLetters : deliveries, { eventId, endpointId })
+    const [event] = (await sql<{ traceparent: string | null }>`
+      SELECT traceparent FROM outbox_events WHERE id = ${eventId}
+    `.execute(tx)).rows
+    await traced('webhook.dispatch', { traceparent: event?.traceparent }, () =>
+      send(terminal ? deadLetters : deliveries, { eventId, endpointId }))
     await sql`
       UPDATE webhook_deliveries SET dispatch_pending = false, lease_until = NULL,
         status = ${terminal ? 'DEAD' : 'PENDING'}

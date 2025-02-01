@@ -1,3 +1,4 @@
+import { traceHeaders } from './telemetry.ts'
 import type { ConfirmChannel, Message } from 'amqplib'
 import { randomUUID } from 'node:crypto'
 
@@ -28,7 +29,7 @@ export function publisher(channel: ConfirmChannel, timeout = 5000): Publish {
     channel.on('return', returned).once('close', closed)
     try {
       channel.sendToQueue(queue, Buffer.from(JSON.stringify(task)), {
-        mandatory: true, persistent: true, contentType: 'application/json', messageId,
+        mandatory: true, persistent: true, contentType: 'application/json', messageId, headers: traceHeaders(),
       }, finish)
     } catch (error) {
       finish(error)

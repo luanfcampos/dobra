@@ -1,3 +1,6 @@
+import { context, propagation, trace } from '@opentelemetry/api'
+import type { Span } from '@opentelemetry/api'
+import { tracer, traceFields } from './infra/telemetry.ts'
 import { logger } from './infra/logger.ts'
 import type { Logger } from 'pino'
 import { registerWebhooks } from './modules/webhooks/register.ts'
@@ -34,9 +37,17 @@ export function createApp(options?: { db: Database, key: Uint8Array, webhookKey:
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   })
 
+  const spans = new WeakMap<object, Span>()
+  app.addHook('onRequest', (request, _reply, done) => {
+    const parent = propagation.extract(context.active(), request.headers)
+    const span = tracer.startSpan('http.request', {}, parent)
+    spans.set(request, span)
+    context.with(trace.setSpan(parent, span), done)
+  })
   app.addHook("onResponse", async (request, reply) => {
     (options?.log ?? logger).info({ method: request.method, route: request.routeOptions.url ?? "unknown",
-      status: reply.statusCode, duration_ms: reply.elapsedTime }, "HTTP request completed")
+      ...traceFields(spans.get(request)), status: reply.statusCode, duration_ms: reply.elapsedTime }, "HTTP request completed")
+    spans.get(request)?.end()
   })
 
   app.setNotFoundHandler((_request, reply) =>

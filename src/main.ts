@@ -1,12 +1,13 @@
-import { consume } from './modules/webhooks/consumer.ts'
-import { publisher } from './infra/publish.ts'
-import { relay } from './modules/outbox/relay.ts'
-import { supervise } from './infra/rabbit.ts'
-import { maintainKeys } from './modules/transfers/retention.ts'
-import { connect } from './db.ts'
-import { z } from 'zod'
-import { createApp } from './app.ts'
-
+import { startTelemetry } from './infra/telemetry.ts'
+const sdk = startTelemetry()
+const { consume } = await import('./modules/webhooks/consumer.ts')
+const { publisher } = await import('./infra/publish.ts')
+const { relay } = await import('./modules/outbox/relay.ts')
+const { supervise } = await import('./infra/rabbit.ts')
+const { maintainKeys } = await import('./modules/transfers/retention.ts')
+const { connect } = await import('./db.ts')
+const { z } = await import('zod')
+const { createApp } = await import('./app.ts')
 const config = z.object({
   DATABASE_URL: z.string().url(),
   RABBITMQ_URL: z.string().url(),
@@ -29,6 +30,7 @@ app.addHook('onClose', async () => {
   shutdown.abort()
   await Promise.all([maintenance, messaging, consumer])
   await db.destroy()
+  await sdk.shutdown()
 })
 await app.listen({ host: config.HOST, port: config.PORT })
 

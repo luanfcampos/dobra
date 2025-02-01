@@ -1,3 +1,5 @@
+import { traced, traceFields } from '../../infra/telemetry.ts'
+import { logger } from '../../infra/logger.ts'
 import type { Channel, ConsumeMessage } from 'amqplib'
 import { z } from 'zod'
 import type { Database } from '../../db.ts'
@@ -13,7 +15,10 @@ export async function consume(channel: Channel, db: Database, key: Buffer,
   const active = new Set<Promise<void>>()
   async function handle(msg: ConsumeMessage) {
     const ids = task.parse(JSON.parse(msg.content.toString()))
-    await deliver(db, key, ids, options)
+    await traced('webhook.consume', msg.properties.headers ?? {}, async () => {
+      await deliver(db, key, ids, options)
+      logger.info(traceFields(), 'Webhook task processed')
+    })
     channel.ack(msg)
   }
   await channel.prefetch(8)
