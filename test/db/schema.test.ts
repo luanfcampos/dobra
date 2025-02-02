@@ -27,7 +27,7 @@ test('migrates an empty PostgreSQL database', async t => {
     await container.stop()
   })
 
-  assert.equal((await provision(admin, migrationPassword, appPassword)).length, 2)
+  assert.equal((await provision(admin, migrationPassword, appPassword)).length, 3)
   assert.equal((await provision(admin, migrationPassword, appPassword)).length, 0)
   await Promise.all([app.connect(), owner.connect()])
   await checkDatabase(db)
