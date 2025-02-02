@@ -29,3 +29,21 @@ test('freezes eligible endpoints and finishes events without recipients', async 
   const done = await sql`SELECT type FROM outbox_events WHERE published_at IS NOT NULL`.execute(db)
   assert.deepEqual(done.rows, [{ type: 'deposit.created' }])
 })
+
+test('two relays reserve disjoint batches and route once for a shared client', async t => {
+  const { account, app, db, owner, pay } = await payments(t)
+  const a = await account(500)
+  await routeBatch(db)
+  const created = await app.inject({ method: 'POST', url: '/v1/accounts', headers: a.headers })
+  const id = created.json().id
+  const key = await app.inject({ method: 'POST', url: '/v1/accounts/' + id + '/keys',
+    headers: a.headers, payload: { type: 'RANDOM' } })
+  const b = { id, key: key.json().key, headers: a.headers }
+  await sql`INSERT INTO webhook_endpoints(client_id,url,secret_encrypted)
+    SELECT client_id,'https://demo.invalid','fixture' FROM accounts WHERE id=${id}`.execute(owner)
+  const results = await Promise.all(Array.from({ length: 101 }, () => pay(a, b, 1)))
+  assert.ok(results.every(r => r.statusCode === 201))
+  const counts = await Promise.all([routeBatch(db), routeBatch(db)])
+  assert.deepEqual(counts.sort((x, y) => x - y), [1, 100])
+  assert.equal((await sql`SELECT * FROM webhook_deliveries`.execute(db)).rows.length, 101)
+})
