@@ -25,8 +25,13 @@ export async function publishNext(db: Database, send: Publish) {
   })
 }
 
-export async function relay(db: Database, send: Publish, signal: AbortSignal) {
+export async function relay(db: Database, send: Publish, signal: AbortSignal, observe?: () => Promise<void>) {
+  let nextObservation = 0
   while (!signal.aborted) {
+    if (observe && Date.now() >= nextObservation) {
+      await observe()
+      nextObservation = Date.now() + 10000
+    }
     await routeBatch(db)
     let count = 0
     while (count < 100 && !signal.aborted) {
