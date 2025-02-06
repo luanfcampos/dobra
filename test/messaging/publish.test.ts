@@ -17,4 +17,15 @@ test('requires routing and confirmation before reporting success', async t => {
   assert.deepEqual(JSON.parse(msg.content.toString()), task)
   channel.ack(msg)
   assert.equal(channel.listenerCount('return'), 0)
+
+  // The real broker accepts the message, but its confirm never reaches the publisher.
+  const sendToQueue = channel.sendToQueue.bind(channel)
+  const lost = t.mock.method(channel, 'sendToQueue', (queue: string, body: Buffer, options: object) =>
+    sendToQueue(queue, body, options, () => {}))
+  await assert.rejects(publisher(channel, 250)(deliveries, task), /timed out/)
+  lost.mock.restore()
+  const unconfirmed = await channel.get(deliveries, { noAck: false })
+  assert.ok(unconfirmed)
+  assert.deepEqual(JSON.parse(unconfirmed.content.toString()), task)
+  channel.ack(unconfirmed)
 })
