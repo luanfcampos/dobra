@@ -1,0 +1,80 @@
+# Medição local de desempenho
+
+## Ambiente
+
+| Item | Configuração |
+| --- | --- |
+| Aplicação | Node 22.12.0, Fastify 5.2.0, pool PostgreSQL de 10 conexões |
+| Banco e broker | PostgreSQL 17.2, RabbitMQ 4.0.5 em nó único |
+| Gerador | k6 0.55.0 no mesmo host |
+
+A carga usa 32 pares de contas CUSTOMER, cada conta com saldo inicial de
+100.000 centavos, limite diário de 100.000 e valor por transferência de um centavo.
+As direções alternam por par. Cada requisição recebe uma chave de idempotência única.
+A autenticação acontece antes da carga e mantém o limite padrão de pedidos de token.
+A rota de transferências não possui limite de requisições específico.
+O relay executa normalmente, sem endpoints de webhook cadastrados no cenário.
+Não foi configurado um coletor OTLP externo.
+
+## Procedimento e resultados
+
+Após sete transferências no teste de fumaça, a medição usou 15 segundos a 50
+requisições/s, seguidos de cinco segundos de intervalo e 60 segundos de chegada
+constante a 200 requisições/s. O k6 permitiu até 300 VUs na fase estável.
+
+| Resultado | Aquecimento | Janela estável |
+| --- | ---: | ---: |
+| Sucessos HTTP 201 | 751 | 10.730 |
+| Falhas HTTP ou de rede | 0 | 0 |
+| Iterações descartadas | 0 | 1.270 |
+| p50 (ms) | 14,04 | 1.585,30 |
+| p95 (ms) | 80,35 | 1.945,09 |
+| p99 (ms) | 154,55 | 2.122,36 |
+| Transferências concluídas por segundo de janela | 50,07 | 178,83 |
+
+A duração total foi 81,7 segundos, incluindo aquecimento e encerramento das
+requisições em trânsito. Foram 11.481 sucessos, com vazão média total de
+140,47/s. As taxas por janela usam o número de conclusões atribuídas a cada
+cenário dividido pela duração programada, incluindo conclusões durante
+o período de encerramento.
+
+A meta de 200 transferências concluídas/s e p95 inferior a 150 ms não foi atingida.
+O k6 retornou código 99 pela violação do limiar de latência. O gerador atingiu 300
+VUs e descartou iterações quando não havia VUs disponíveis. A causa específica
+da latência no servidor não foi isolada. Não houve comparação após otimização.
+
+## Integridade após a carga
+
+O banco confirmou 11.488 transferências, incluindo sete do teste de fumaça,
+64 depósitos, 23.104 lançamentos e 11.552 eventos. O acréscimo de 11.481
+transferências coincidiu com o total de respostas 201 da medição.
+
+| Invariante | Observado |
+| --- | ---: |
+| Contas com saldo divergente do ledger | 0 |
+| Soma dos saldos em centavos | 0 |
+| CUSTOMER com saldo negativo | 0 |
+| Transferências com pares inconsistentes | 0 |
+
+## Reproduzir
+
+Com Node 22.12.0, pnpm 9.15.2, Docker e k6 0.55.0 instalados, use o terminal
+na raiz do projeto. Escolha um nome de Compose novo para obter volumes
+exclusivos, certifique-se de que a porta 3000 está livre e de que o arquivo
+local `.env.load-fixtures` não existe.
+
+```sh
+export COMPOSE_PROJECT_NAME=dobraload-demo
+./scripts/up.sh
+node --experimental-strip-types load/prepare.ts
+RUN_ID="$(date +%s)" k6 run --compatibility-mode=experimental_enhanced \
+  --summary-export=.env.load-summary.json --out json=.env.load-points.ndjson load/payments.ts
+./load/verify.sh
+docker compose down
+```
+
+O arquivo de fixtures contém token temporário e está excluído do Git.
+Ao repetir, remova esse arquivo local de forma segura antes de preparar novos
+clientes. Preserve os dados de outras instâncias. O comando down conserva
+os volumes. Os valores acima foram extraídos dos pontos do k6 agrupados
+por cenário e conferidos no PostgreSQL.
