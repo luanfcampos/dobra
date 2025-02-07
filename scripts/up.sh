@@ -18,5 +18,9 @@ if ! grep -q "^RABBITMQ_PASSWORD=" .env; then
   secret=$(openssl rand -hex 32)
   printf "RABBITMQ_PASSWORD=%s\n" "$secret" >> .env
 fi
+if ! grep -q "^WEBHOOK_KEY=" .env; then
+  secret=$(openssl rand -hex 32)
+  printf "WEBHOOK_KEY=%s\n" "$secret" >> .env
+fi
 docker compose build migrate
 docker compose up -d --wait

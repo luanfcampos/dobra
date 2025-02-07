@@ -16,7 +16,8 @@ export async function fixture(t: TestContext, poolSize = 10) {
   const owner = connect(roleUrl(admin, 'migrator', migration))
   const db = connect(roleUrl(admin, 'app', runtime), poolSize)
   const key = randomBytes(32)
-  const app = createApp({ db, key })
+  const webhookKey = randomBytes(32)
+  const app = createApp({ db, key, webhookKey, resolve: async () => ["8.8.8.8"] })
   t.after(async () => {
     await app.close()
     await Promise.all([owner.destroy(), db.destroy()])
@@ -32,5 +33,5 @@ export async function fixture(t: TestContext, poolSize = 10) {
     assert.equal(response.statusCode, 200)
     return { authorization: 'Bearer ' + response.json().access_token }
   }
-  return { app, owner, db, key, issue, login, databaseUrl: roleUrl(admin, 'app', runtime) }
+  return { app, webhookKey, owner, db, key, issue, login, databaseUrl: roleUrl(admin, 'app', runtime) }
 }
