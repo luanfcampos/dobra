@@ -33,6 +33,7 @@
     "@fastify/swagger": "9.4.0",
     "@fastify/swagger-ui": "5.2.0",
     "amqplib": "0.10.5",
-    "ipaddr.js": "2.2.0"
+    "ipaddr.js": "2.2.0",
+    "standardwebhooks": "1.0.0"
   }
 }
