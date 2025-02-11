@@ -1,3 +1,4 @@
+import { dispatchNext } from '../webhooks/dispatch.ts'
 import { sql } from 'kysely'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Database } from '../../db.ts'
@@ -27,7 +28,12 @@ export async function relay(db: Database, send: Publish, signal: AbortSignal) {
   while (!signal.aborted) {
     await routeBatch(db)
     let count = 0
-    while (count < 100 && !signal.aborted && await publishNext(db, send)) count++
+    while (count < 100 && !signal.aborted) {
+      const scheduled = await dispatchNext(db, send)
+      const initial = await publishNext(db, send)
+      if (!scheduled && !initial) break
+      count++
+    }
     if (!count) await sleep(500, undefined, { signal }).catch(() => {})
   }
 }
