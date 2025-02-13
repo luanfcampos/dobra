@@ -1,3 +1,4 @@
+import { receive } from '../webhooks/receive.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { fork } from 'node:child_process'
@@ -9,12 +10,13 @@ import { deliveries } from '../../src/infra/rabbit.ts'
 import { createClient } from '../../src/modules/auth/clients.ts'
 
 test('restarts on the same database and broker after SIGKILL before publication', async t => {
-  const { account, databaseUrl, owner, db, balance } = await payments(t)
+  const { account, databaseUrl, owner, db, balance, app, webhookKey } = await payments(t)
   const { url, channel } = await rabbit(t)
   const a = await account()
   const { client_id } = await createClient(owner, 'Admin', ['admin'])
-  await sql`INSERT INTO webhook_endpoints(client_id, url, secret_encrypted)
-    SELECT client_id, 'https://demo.invalid', 'fixture' FROM accounts WHERE id=${a.id}`.execute(owner)
+  const registration = await app.inject({ method: 'POST', url: '/v1/webhook-endpoints',
+    headers: a.headers, payload: { url: 'https://demo.invalid/hook' } })
+  assert.equal(registration.statusCode, 201)
 
   async function run(pause: boolean) {
     const child = fork(new URL('./payment-child.ts', import.meta.url), [], {
@@ -40,7 +42,8 @@ test('restarts on the same database and broker after SIGKILL before publication'
   const msg = await channel.get(deliveries, { noAck: false })
   assert.ok(msg)
   assert.equal(JSON.parse(msg.content.toString()).eventId, event.id)
-  channel.ack(msg)
+  channel.nack(msg, false, true)
+  await receive(channel, db, webhookKey, [registration.json().secret], event.id)
   assert.equal(await balance(a), 900)
   assert.equal((await sql`SELECT * FROM transfers`.execute(db)).rows.length, 1)
   assert.equal((await sql`SELECT * FROM ledger_entries`.execute(db)).rows.length, 2)
