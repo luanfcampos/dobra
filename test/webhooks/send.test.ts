@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
@@ -33,4 +34,21 @@ test('signs the transmitted bytes, preserves host and revalidates DNS on every a
   }), { statusCode: 400 })
   assert.equal(lookups, 2)
   assert.equal(calls, 1)
+})
+
+test('includes DNS lookup in the five-second HTTP deadline', async t => {
+  const started = performance.now()
+  let attempted = false
+  await assert.rejects(sendWebhook(url, secret, event, {
+    resolve: async () => { await sleep(2000); return ['8.8.8.8'] },
+    transport: async ({ signal }) => {
+      attempted = true
+      await sleep(4000, undefined, { signal })
+      return 204
+    },
+  }), { name: 'AbortError' })
+  assert.ok(attempted)
+  const elapsed = performance.now() - started
+  assert.ok(elapsed >= 4900 && elapsed < 6000)
+  t.diagnostic('Total deadline elapsed in ms: ' + Math.round(elapsed))
 })
