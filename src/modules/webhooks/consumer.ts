@@ -13,6 +13,8 @@ const task = z.object({ eventId: z.string().uuid(), endpointId: z.string().uuid(
 export async function consume(channel: ConfirmChannel, db: Database, key: Buffer,
   signal: AbortSignal, options: DeliveryOptions = {}) {
   const stopped = Promise.withResolvers<void>()
+  // Delivery callbacks can run before consume() returns its tag.
+  void stopped.promise.catch(() => {})
   const active = new Set<Promise<void>>()
   async function handle(msg: ConsumeMessage) {
     let ids: z.infer<typeof task>
