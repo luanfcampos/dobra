@@ -1,3 +1,4 @@
+import { logger } from './infra/logger.ts'
 import type { Generated } from 'kysely'
 import pg from 'pg'
 import { Kysely, PostgresDialect } from 'kysely'
@@ -26,6 +27,7 @@ export type Database = Kysely<Tables>
 
 export function connect(connectionString: string, max = 10) {
   const pool = new pg.Pool({ connectionString, max })
+  pool.on("error", () => logger.error("Idle database connection interrupted"))
   return new Kysely<Tables>({
     dialect: new PostgresDialect({ pool }),
   })
