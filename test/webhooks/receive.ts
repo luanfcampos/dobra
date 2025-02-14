@@ -2,12 +2,12 @@ import assert from 'node:assert/strict'
 import { createHmac } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { sql } from 'kysely'
-import type { Channel } from 'amqplib'
+import type { ConfirmChannel } from 'amqplib'
 import type { Database } from '../../src/db.ts'
 import { consume } from '../../src/modules/webhooks/consumer.ts'
 import { resolve } from './setup.ts'
 
-export async function receive(channel: Channel, db: Database, key: Buffer, secrets: string[], eventId: string) {
+export async function receive(channel: ConfirmChannel, db: Database, key: Buffer, secrets: string[], eventId: string) {
   const remaining = new Set(secrets)
   const stop = new AbortController()
   let calls = 0

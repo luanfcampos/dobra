@@ -1,20 +1,29 @@
 import { traced, traceFields } from '../../infra/telemetry.ts'
 import { logger } from '../../infra/logger.ts'
-import type { Channel, ConsumeMessage } from 'amqplib'
+import type { ConfirmChannel, ConsumeMessage } from 'amqplib'
 import { z } from 'zod'
 import type { Database } from '../../db.ts'
-import { deliveries } from '../../infra/rabbit.ts'
+import { publishPayload } from '../../infra/publish.ts'
+import { deadLetters, deliveries } from '../../infra/rabbit.ts'
 import { deliver } from './deliver.ts'
 import type { DeliveryOptions } from './send.ts'
 
 const task = z.object({ eventId: z.string().uuid(), endpointId: z.string().uuid() }).strict()
 
-export async function consume(channel: Channel, db: Database, key: Buffer,
+export async function consume(channel: ConfirmChannel, db: Database, key: Buffer,
   signal: AbortSignal, options: DeliveryOptions = {}) {
   const stopped = Promise.withResolvers<void>()
   const active = new Set<Promise<void>>()
   async function handle(msg: ConsumeMessage) {
-    const ids = task.parse(JSON.parse(msg.content.toString()))
+    let ids: z.infer<typeof task>
+    try {
+      ids = task.parse(JSON.parse(msg.content.toString()))
+    } catch {
+      await publishPayload(channel, deadLetters, { reason: 'invalid-task' })
+      channel.ack(msg)
+      logger.warn('Invalid webhook task quarantined')
+      return
+    }
     await traced('webhook.consume', msg.properties.headers ?? {}, async () => {
       await deliver(db, key, ids, options)
       logger.info(traceFields(), 'Webhook task processed')

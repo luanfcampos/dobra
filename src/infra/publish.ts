@@ -10,7 +10,11 @@ export interface Task {
 export type Publish = (queue: string, task: Task) => Promise<void>
 
 export function publisher(channel: ConfirmChannel, timeout = 5000): Publish {
-  return (queue, task) => new Promise<void>((resolve, reject) => {
+  return (queue, task) => publishPayload(channel, queue, task, timeout)
+}
+
+export function publishPayload(channel: ConfirmChannel, queue: string, payload: object, timeout = 5000) {
+  return new Promise<void>((resolve, reject) => {
     const messageId = randomUUID()
     const timer = setTimeout(() => finish(new Error('Publisher confirm timed out')), timeout)
     function returned(message: Message) {
@@ -28,7 +32,7 @@ export function publisher(channel: ConfirmChannel, timeout = 5000): Publish {
     }
     channel.on('return', returned).once('close', closed)
     try {
-      channel.sendToQueue(queue, Buffer.from(JSON.stringify(task)), {
+      channel.sendToQueue(queue, Buffer.from(JSON.stringify(payload)), {
         mandatory: true, persistent: true, contentType: 'application/json', messageId, headers: traceHeaders(),
       }, finish)
     } catch (error) {
