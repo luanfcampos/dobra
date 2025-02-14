@@ -1,3 +1,4 @@
+import { logger } from '../../infra/logger.ts'
 import { sql } from 'kysely'
 import { setTimeout } from 'node:timers/promises'
 import type { Database } from '../../db.ts'
@@ -20,7 +21,7 @@ export async function maintainKeys(db: Database, signal: AbortSignal) {
     try {
       if (await pruneKeys(db) === 500) continue
     } catch {
-      console.error('Idempotency cleanup failed')
+      logger.error('Idempotency cleanup failed')
     }
     await setTimeout(3600000, undefined, { signal, ref: false }).catch(() => {})
   }

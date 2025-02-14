@@ -1,3 +1,4 @@
+import { logger } from './logger.ts'
 import { setTimeout as sleep } from 'node:timers/promises'
 import amqp from 'amqplib'
 
@@ -38,7 +39,7 @@ export async function supervise(url: string, shutdown: AbortSignal,
       broker = await openBroker(url)
       await run(broker, AbortSignal.any([shutdown, broker.disconnected]))
     } catch {
-      if (!shutdown.aborted) console.error('RabbitMQ session interrupted')
+      if (!shutdown.aborted) logger.error('RabbitMQ session interrupted')
     } finally {
       await broker?.connection.close().catch(() => {})
     }
