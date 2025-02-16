@@ -1,3 +1,4 @@
+import { traceHeaders } from '../../infra/telemetry.ts'
 import { createHash } from 'node:crypto'
 import { sql } from 'kysely'
 import type { Database } from '../../db.ts'
@@ -184,7 +185,7 @@ export async function createTransfer(db: Database, client: string, key: string, 
       }
       const event = { transferId: movement.id, debitAccountId: from, creditAccountId: to, amountCents: amount }
       await sql`
-        INSERT INTO outbox_events (type, payload) VALUES (${input.type.toLowerCase() + '.created'}, ${JSON.stringify(event)}::jsonb)
+        INSERT INTO outbox_events (type, payload, traceparent) VALUES (${input.type.toLowerCase() + '.created'}, ${JSON.stringify(event)}::jsonb, ${traceHeaders().traceparent ?? null})
       `.execute(tx)
       await sql`
         UPDATE idempotency_keys SET response_status = 201, response_body = ${JSON.stringify(receipt)}::jsonb

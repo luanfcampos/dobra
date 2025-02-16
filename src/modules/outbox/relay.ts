@@ -1,3 +1,4 @@
+import { traced } from '../../infra/telemetry.ts'
 import { dispatchNext } from '../webhooks/dispatch.ts'
 import { sql } from 'kysely'
 import { setTimeout as sleep } from 'node:timers/promises'
@@ -8,8 +9,8 @@ import { routeBatch } from './route.ts'
 
 export async function publishNext(db: Database, send: Publish) {
   return db.transaction().execute(async tx => {
-    const [event] = (await sql<{ id: string }>`
-      SELECT id FROM outbox_events WHERE published_at IS NULL AND routed_at IS NOT NULL
+    const [event] = (await sql<{ id: string, traceparent: string | null }>`
+      SELECT id, traceparent FROM outbox_events WHERE published_at IS NULL AND routed_at IS NOT NULL
       ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED
     `.execute(tx)).rows
     if (!event) return false
@@ -18,7 +19,7 @@ export async function publishNext(db: Database, send: Publish) {
       FROM webhook_deliveries WHERE event_id = ${event.id} AND status = 'PENDING'
       ORDER BY endpoint_id
     `.execute(tx)
-    for (const task of tasks.rows) await send(deliveries, task)
+    for (const task of tasks.rows) await traced('outbox.publish', { traceparent: event.traceparent }, () => send(deliveries, task))
     await sql`UPDATE outbox_events SET published_at = clock_timestamp() WHERE id = ${event.id}`.execute(tx)
     return true
   })
