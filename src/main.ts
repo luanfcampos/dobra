@@ -1,9 +1,9 @@
-import { startTelemetry } from './infra/telemetry.ts'
+import { startTelemetry, observeBacklog, deadLetterSize } from './infra/telemetry.ts'
 const sdk = startTelemetry()
 const { consume } = await import('./modules/webhooks/consumer.ts')
 const { publisher } = await import('./infra/publish.ts')
 const { relay } = await import('./modules/outbox/relay.ts')
-const { supervise } = await import('./infra/rabbit.ts')
+const { supervise, deadLetters } = await import('./infra/rabbit.ts')
 const { maintainKeys } = await import('./modules/transfers/retention.ts')
 const { connect } = await import('./db.ts')
 const { z } = await import('zod')
@@ -18,19 +18,23 @@ const config = z.object({
 }).parse(process.env)
 
 const db = connect(config.DATABASE_URL)
+const stopBacklog = observeBacklog(db)
 const webhookKey = Buffer.from(config.WEBHOOK_KEY, 'hex')
 const app = createApp({ db, key: Buffer.from(config.JWT_SECRET, 'hex'), webhookKey })
 const shutdown = new AbortController()
 const maintenance = maintainKeys(db, shutdown.signal)
 const messaging = supervise(config.RABBITMQ_URL, shutdown.signal, (broker, signal) =>
-  relay(db, publisher(broker.channel), signal))
+  relay(db, publisher(broker.channel), signal, async () => {
+    deadLetterSize.record((await broker.channel.checkQueue(deadLetters)).messageCount)
+  }))
 const consumer = supervise(config.RABBITMQ_URL, shutdown.signal, (broker, signal) =>
   consume(broker.channel, db, webhookKey, signal))
 app.addHook('onClose', async () => {
   shutdown.abort()
   await Promise.all([maintenance, messaging, consumer])
+  stopBacklog()
+  await sdk.shutdown().catch(() => {})
   await db.destroy()
-  await sdk.shutdown()
 })
 await app.listen({ host: config.HOST, port: config.PORT })
 

@@ -1,4 +1,4 @@
-import { traceHeaders } from '../../infra/telemetry.ts'
+import { traceHeaders, paymentResults, lockWait } from '../../infra/telemetry.ts'
 import { createHash } from 'node:crypto'
 import { sql } from 'kysely'
 import type { Database } from '../../db.ts'
@@ -141,17 +141,19 @@ export async function createTransfer(db: Database, client: string, key: string, 
     : [input.type, input.fromAccountId, input.toKey, input.amountCents, description]
   const hash = createHash('sha256').update(JSON.stringify(canonical)).digest()
   try {
-    return await db.transaction().setIsolationLevel('read committed').execute(async tx => {
+    const result = await db.transaction().setIsolationLevel('read committed').execute(async tx => {
       await sql`SET LOCAL lock_timeout = '2s'`.execute(tx)
       const replay = await reserve(tx, client, key, hash)
       if (replay) return replay
 
       const { from, to } = await resolveAccounts(tx, client, input)
+      const lockStarted = performance.now()
       const { rows } = await sql<Account>`
         SELECT id, kind, status, client_id, balance_cents, daily_limit_cents FROM accounts
         WHERE id IN (${from}, ${to})
         ORDER BY id FOR NO KEY UPDATE
       `.execute(tx)
+      lockWait.record(performance.now() - lockStarted, { operation: input.type })
       const debit = rows.find(row => row.id === from)
       const credit = rows.find(row => row.id === to)
       if (!debit || credit?.kind !== 'CUSTOMER') throw missing()
@@ -193,7 +195,11 @@ export async function createTransfer(db: Database, client: string, key: string, 
       `.execute(tx)
       return receipt
     })
+    paymentResults.add(1, { operation: input.type, result: 'success' })
+    return result
   } catch (error) {
+    const result = error instanceof Problem ? error.reason : error instanceof Error && 'code' in error && error.code === '55P03' ? 'operation-busy' : 'internal-error'
+    paymentResults.add(1, { operation: input.type, result })
     if (error instanceof Error && 'code' in error && error.code === '55P03') {
       throw new Problem(409, 'operation-busy', 'Tente novamente com a mesma chave.')
     }
