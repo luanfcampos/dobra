@@ -1,3 +1,5 @@
+import { context, propagation } from '@opentelemetry/api'
+import { traceHeaders } from '../../src/infra/telemetry.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { sql } from 'kysely'
@@ -23,6 +25,9 @@ test('exports one continuous trace from HTTP through the actual worker', async t
   })
   sdk.start()
   try {
+    const baggage = propagation.setBaggage(context.active(), propagation.createBaggage({ demo: { value: "private-marker" } }))
+    const carrier = context.with(baggage, traceHeaders)
+    assert.equal("baggage" in carrier, false)
     const { db, task, webhookKey, secrets } = await setup(t)
     const { channel } = await rabbit(t)
     const [event] = (await sql<{ traceparent: string }>`SELECT traceparent FROM outbox_events WHERE id=${task.eventId}`.execute(db)).rows

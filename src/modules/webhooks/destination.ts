@@ -40,7 +40,7 @@ export async function destination(raw: string, resolve: Resolve = resolveAll,
   if (!URL.canParse(raw)) throw invalid()
   const url = new URL(raw)
   const host = url.hostname.replace(/^\[|\]$/g, '')
-  if (url.protocol !== 'https:' || url.username || url.password ||
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
       /(^|\.)(localhost|local|internal)\.?$/i.test(host)) throw invalid()
   signal.throwIfAborted()
   const addresses = isIP(host) ? [host] : await resolve(host, signal).catch(() => { throw invalid() })

@@ -21,7 +21,7 @@ export const tracer = trace.getTracer('dobra')
 export function traceHeaders() {
   const carrier: Record<string, string> = {}
   propagation.inject(context.active(), carrier)
-  return carrier
+  return carrier.traceparent ? { traceparent: carrier.traceparent } : {}
 }
 export function traceFields(span?: Span) {
   const ids = (span ?? trace.getActiveSpan())?.spanContext()
