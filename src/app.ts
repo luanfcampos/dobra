@@ -69,6 +69,7 @@ export function createApp(options?: { db: Database, key: Uint8Array, webhookKey:
   app.setErrorHandler((error, _request, reply) => {
     const status = error.statusCode
     reply.type('application/problem+json')
+    if (status === 401) reply.header('WWW-Authenticate', 'Bearer realm="dobra"').header('Cache-Control', 'no-store')
     if (error instanceof ZodError) {
       return reply.code(400).send(problem(400, 'invalid-input', 'Entrada inválida.'))
     }

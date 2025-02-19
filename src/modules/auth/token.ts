@@ -5,11 +5,11 @@ import { z } from 'zod'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 import type { Database } from '../../db.ts'
 import { Problem } from '../../errors.ts'
-import { hashSecret } from './clients.ts'
+import { hashSecret, scopeSchema } from './clients.ts'
 import type { Scope } from './clients.ts'
 
-const credentials = z.object({ client_id: z.string().uuid(), client_secret: z.string() }).strict()
-const claims = z.object({ sub: z.string().uuid(), scopes: z.array(z.string()) })
+const credentials = z.object({ client_id: z.string().uuid(), client_secret: z.string().min(1).max(256) }).strict()
+const claims = z.object({ sub: z.string().uuid(), scopes: scopeSchema.array() })
 const issuer = 'dobra'
 const audience = 'dobra-api'
 const unauthorized = () => new Problem(401, 'unauthorized', 'Credenciais inválidas ou ausentes.')
@@ -23,12 +23,13 @@ export function registerAuth(app: FastifyInstance, db: Database, key: Uint8Array
     config: { rateLimit: { max: 10, timeWindow: 60000 } },
     onRequest: async (_request, reply) => { reply.header('Cache-Control', 'no-store') },
   }, async request => {
-    const parsed = credentials.safeParse(request.body)
-    if (!parsed.success) throw unauthorized()
+    const parsed = credentials.parse(request.body)
     const client = await db.selectFrom('clients').select(['id', 'secret_hash', 'scopes'])
-      .where('id', '=', parsed.data.client_id).executeTakeFirst()
-    const matches = timingSafeEqual(hashSecret(parsed.data.client_secret), client?.secret_hash ?? Buffer.alloc(32))
-    if (!client || !matches) throw unauthorized()
+      .where('id', '=', parsed.client_id).executeTakeFirst()
+    const stored = client?.secret_hash
+    const validHash = stored?.length === 32
+    const matches = timingSafeEqual(hashSecret(parsed.client_secret), validHash ? stored : Buffer.alloc(32))
+    if (!client || !validHash || !matches) throw unauthorized()
     const token = await new SignJWT({ scopes: client.scopes })
       .setProtectedHeader({ alg: 'HS256' }).setSubject(client.id)
       .setIssuer(issuer).setAudience(audience).setIssuedAt().setExpirationTime('15m').sign(key)
