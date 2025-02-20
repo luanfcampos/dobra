@@ -19,7 +19,8 @@
     "testcontainers": "10.16.0",
     "typescript": "5.7.2",
     "@types/amqplib": "0.10.6",
-    "@testcontainers/rabbitmq": "10.16.0"
+    "@testcontainers/rabbitmq": "10.16.0",
+    "fast-check": "3.23.2"
   },
   "dependencies": {
     "fastify": "5.2.0",
