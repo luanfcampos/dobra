@@ -11,7 +11,7 @@ import type { DeliveryOptions } from './send.ts'
 const task = z.object({ eventId: z.string().uuid(), endpointId: z.string().uuid() }).strict()
 
 export async function consume(channel: ConfirmChannel, db: Database, key: Buffer,
-  signal: AbortSignal, options: DeliveryOptions = {}) {
+  signal: AbortSignal, options: DeliveryOptions = {}, onReady?: (ready: boolean) => void) {
   const stopped = Promise.withResolvers<void>()
   // Delivery callbacks can run before consume() returns its tag.
   void stopped.promise.catch(() => {})
@@ -41,11 +41,13 @@ export async function consume(channel: ConfirmChannel, db: Database, key: Buffer
     const work = handle(msg).catch(stopped.reject).finally(() => active.delete(work))
     active.add(work)
   }, { noAck: false })
+  onReady?.(!signal.aborted)
   const abort = () => stopped.resolve()
   signal.addEventListener('abort', abort, { once: true })
   try {
     if (!signal.aborted) await stopped.promise
   } finally {
+    onReady?.(false)
     signal.removeEventListener('abort', abort)
     await channel.cancel(consumerTag).catch(() => {})
     await Promise.allSettled(active)

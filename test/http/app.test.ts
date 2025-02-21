@@ -32,3 +32,18 @@ test('returns safe problem details for routing, parsing and internal failures', 
     assert.ok(body.title && body.detail)
   }
 })
+
+import { fixture } from '../fixture.ts'
+
+test('reports worker unavailability separately from database health', async t => {
+  const { db, key, webhookKey } = await fixture(t)
+  let ready = false
+  const app = createApp({ db, key, webhookKey, ready: () => ready })
+  t.after(() => app.close())
+  assert.equal((await app.inject('/health')).statusCode, 200)
+  assert.equal((await app.inject('/ready')).statusCode, 503)
+  ready = true
+  assert.equal((await app.inject('/ready')).statusCode, 200)
+  ready = false
+  assert.equal((await app.inject('/ready')).statusCode, 503)
+})

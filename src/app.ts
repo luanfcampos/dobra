@@ -33,7 +33,7 @@ function problem(status: number, reason: string, detail: string) {
   }
 }
 
-export function createApp(options?: { db: Database, key: Uint8Array, webhookKey: Buffer, resolve?: Resolve, log?: Logger }) {
+export function createApp(options?: { db: Database, key: Uint8Array, webhookKey: Buffer, resolve?: Resolve, log?: Logger, ready?: () => boolean }) {
   const app = Fastify({
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   })
@@ -62,6 +62,8 @@ export function createApp(options?: { db: Database, key: Uint8Array, webhookKey:
     spans.get(request)?.end()
   })
 
+  app.addHook('onRequestAbort', async request => { spans.get(request)?.end() })
+
   app.setNotFoundHandler((_request, reply) =>
     reply.code(404).type('application/problem+json')
       .send(problem(404, 'not-found', 'Recurso não encontrado.')))
@@ -85,6 +87,15 @@ export function createApp(options?: { db: Database, key: Uint8Array, webhookKey:
   app.get('/health', async () => {
     if (options) await checkDatabase(options.db)
     return { status: 'ok' }
+  })
+  app.get('/ready', async () => {
+    try {
+      if (options) await checkDatabase(options.db)
+      if (options?.ready && !options.ready()) throw new Error('Worker unavailable')
+      return { status: 'ready' }
+    } catch {
+      throw new Problem(503, 'service-unavailable', 'Serviço temporariamente indisponível.')
+    }
   })
   if (options) {
     app.register(swagger, {

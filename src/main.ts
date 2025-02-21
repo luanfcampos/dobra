@@ -22,16 +22,28 @@ const db = connect(config.DATABASE_URL)
 const stopBacklog = observeBacklog(db)
 const stopDeadLetters = observeDeadLetters()
 const webhookKey = Buffer.from(config.WEBHOOK_KEY, 'hex')
-const app = createApp({ db, key: Buffer.from(config.JWT_SECRET, 'hex'), webhookKey })
+let relayReady = false
+let consumerReady = false
+const app = createApp({
+  db, key: Buffer.from(config.JWT_SECRET, 'hex'), webhookKey,
+  ready: () => relayReady && consumerReady,
+})
 const shutdown = new AbortController()
 const maintenance = maintainKeys(db, shutdown.signal)
 const reconciliation = maintainLedger(db, shutdown.signal)
-const messaging = supervise(config.RABBITMQ_URL, shutdown.signal, (broker, signal) =>
-  relay(db, publisher(broker.channel), signal, async () => {
-    recordDeadLetterSize((await broker.channel.checkQueue(deadLetters)).messageCount)
-  }).finally(() => recordDeadLetterSize(undefined)))
+const messaging = supervise(config.RABBITMQ_URL, shutdown.signal, async (broker, signal) => {
+  relayReady = true
+  try {
+    await relay(db, publisher(broker.channel), signal, async () => {
+      recordDeadLetterSize((await broker.channel.checkQueue(deadLetters)).messageCount)
+    })
+  } finally {
+    relayReady = false
+    recordDeadLetterSize(undefined)
+  }
+})
 const consumer = supervise(config.RABBITMQ_URL, shutdown.signal, (broker, signal) =>
-  consume(broker.channel, db, webhookKey, signal))
+  consume(broker.channel, db, webhookKey, signal, {}, ready => { consumerReady = ready }))
 app.addHook('onClose', async () => {
   shutdown.abort()
   await Promise.all([maintenance, messaging, consumer, reconciliation])
