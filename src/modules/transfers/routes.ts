@@ -1,5 +1,4 @@
 import { contract, pathId, idempotencyKey, receiptOutput } from '../../contract.ts'
-import { sql } from 'kysely'
 import { Problem } from '../../errors.ts'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { z } from 'zod'
@@ -57,13 +56,16 @@ export function registerTransfers(app: FastifyInstance, db: Database, authorize:
   }) }, async request => {
     const client = await authorize(request, 'transfers:read')
     const { id } = pathId.parse(request.params)
-    const [receipt] = (await sql<Receipt>`
-      SELECT t.id, t.type, t.amount_cents AS "amountCents", t.created_at AS "createdAt"
-      FROM transfers t WHERE t.id = ${id} AND EXISTS (
-        SELECT 1 FROM accounts a WHERE a.client_id = ${client}
-          AND a.id IN (t.debit_account_id, t.credit_account_id)
-      )
-    `.execute(db)).rows
+    const receipt = await db.selectFrom('transfers as t')
+      .select(['t.id', 't.type', 't.amount_cents as amountCents', 't.created_at as createdAt'])
+      .where('t.id', '=', id)
+      .where(eb => eb.exists(eb.selectFrom('accounts as a').select('a.id')
+        .where('a.client_id', '=', client)
+        .where(eb => eb.or([
+          eb('a.id', '=', eb.ref('t.debit_account_id')),
+          eb('a.id', '=', eb.ref('t.credit_account_id')),
+        ]))))
+      .executeTakeFirst()
     if (!receipt) throw new Problem(404, 'transfer-not-found', 'Operação não encontrada.')
     return receipt
   })

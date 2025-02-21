@@ -1,7 +1,8 @@
 import { traceHeaders, recordPayment, recordLockWait } from '../../infra/telemetry.ts'
 import { createHash } from 'node:crypto'
 import { sql } from 'kysely'
-import type { Database } from '../../db.ts'
+import { receiptOutput } from '../../contract.ts'
+import type { AccountRow, Database, MovementType } from '../../db.ts'
 import { Problem } from '../../errors.ts'
 
 interface Deposit {
@@ -11,19 +12,12 @@ interface Deposit {
 
 export interface Receipt {
   id: string
-  type: 'DEPOSIT' | 'TRANSFER' | 'REFUND'
+  type: MovementType
   amountCents: number
   createdAt: string
 }
 
-interface Account {
-  daily_limit_cents: number
-  balance_cents: number
-  id: string
-  kind: 'CUSTOMER' | 'SYSTEM'
-  status: 'ACTIVE' | 'BLOCKED'
-  client_id: string | null
-}
+type Account = Pick<AccountRow, 'id' | 'kind' | 'client_id' | 'status' | 'balance_cents' | 'daily_limit_cents'>
 
 async function reserve(db: Database, client: string, key: string, hash: Buffer) {
   const inserted = await sql`
@@ -34,18 +28,17 @@ async function reserve(db: Database, client: string, key: string, hash: Buffer) 
   if (inserted.rows.length) return
 
   // READ COMMITTED sees the winning transaction in this new statement.
-  const [saved] = (await sql<{
-    request_hash: Buffer, response_body: Receipt, response_status: number
-  }>`
-    SELECT request_hash, response_body, response_status FROM idempotency_keys
-    WHERE client_id = ${client} AND key = ${key}
-  `.execute(db)).rows
+  const saved = await db.selectFrom('idempotency_keys')
+    .select(['request_hash', 'response_body', 'response_status'])
+    .where('client_id', '=', client).where('key', '=', key).executeTakeFirst()
   if (!saved) throw new Problem(409, 'operation-busy', 'Tente novamente com a mesma chave.')
   if (!saved.request_hash.equals(hash)) {
     throw new Problem(422, 'idempotency-key-reused', 'Chave já usada para outro pedido.')
   }
   if (!saved.response_body || saved.response_status !== 201) throw new Error('Missing receipt')
-  return saved.response_body
+  const parsed = receiptOutput.safeParse(saved.response_body)
+  if (!parsed.success) throw new Error('Invalid saved receipt')
+  return { ...parsed.data, createdAt: parsed.data.createdAt.toISOString() }
 }
 
 async function postEntries(db: Database, transfer: string, debit: string, credit: string, amount: number) {
