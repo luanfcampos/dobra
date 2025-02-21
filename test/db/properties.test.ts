@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { payments } from '../payments.ts'
 import { reconcile } from '../../src/modules/transfers/reconcile.ts'
 import { randomUUID } from 'node:crypto'

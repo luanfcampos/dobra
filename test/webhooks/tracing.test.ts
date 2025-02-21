@@ -16,7 +16,7 @@ test('exports one continuous trace from HTTP through the actual worker', async t
     traceExporter: {
       export(spans, callback) {
         for (const span of spans) exported.push({
-          name: span.name, ...span.spanContext(), parentSpanId: span.parentSpanId,
+          name: span.name, ...span.spanContext(), parentSpanId: span.parentSpanContext?.spanId,
         })
         callback({ code: 0 })
       },

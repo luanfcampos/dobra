@@ -11,7 +11,7 @@ export function startTelemetry() {
   const sdk = new NodeSDK({
     serviceName: 'dobra',
     traceExporter: new OTLPTraceExporter(),
-    metricReader: new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter(), exportIntervalMillis: 30000 }),
+    metricReaders: [new PeriodicExportingMetricReader({ exporter: new OTLPMetricExporter(), exportIntervalMillis: 30000 })],
   })
   sdk.start()
   return sdk

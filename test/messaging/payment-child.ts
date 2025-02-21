@@ -20,5 +20,5 @@ process.once('message', async (input: {
   await broker.connection.close()
   await db.destroy()
   process.send!({ id: receipt.id })
-  process.disconnect()
+  process.disconnect?.()
 })

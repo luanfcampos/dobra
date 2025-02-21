@@ -48,7 +48,7 @@ flowchart LR
 
 Pré-requisitos:
 
-- Node.js 22
+- Node.js 22.24.0
 - Docker Engine e Docker Compose v2
 - OpenSSL
 
@@ -166,4 +166,4 @@ Os testes incluem integração com PostgreSQL e RabbitMQ descartáveis, concorr�
 
 A aplicação gera logs estruturados e propaga contexto de rastreamento com OpenTelemetry. Configure um coletor OTLP acessível para receber a telemetria.
 
-O projeto destina-se à demonstração educacional. A revisão de segurança, a correção das vulnerabilidades identificadas na auditoria de dependências e a meta de desempenho permanecem pendentes para uso em produção.
+O projeto destina-se à demonstração educacional. A revisão de segurança e a meta de desempenho permanecem pendentes para uso em produção.

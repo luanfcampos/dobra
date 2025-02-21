@@ -59,16 +59,17 @@ const descriptions: Record<number, string> = {
   500: 'Erro interno',
 }
 
-export function describeRoute({ schema, url }: { schema: FastifySchema, url: string }) {
+export const describeRoute: typeof jsonSchemaTransform = (document) => {
+  const { schema, url } = document
   const { operation, ...base } = schema as FastifySchema & { operation?: Operation }
   if (!operation) return { schema: { hide: true }, url }
   const { body, params, querystring, movement, scope, example } = operation
   const headers = movement ? z.object({ 'Idempotency-Key': idempotencyKey }) : undefined
   const result = jsonSchemaTransform({
-    schema: { ...base, body, params, querystring, headers,
+    ...document, schema: { ...base, body, params, querystring, headers,
       description: scope ? 'Escopo exigido — ' + scope : 'Credenciais do cliente fictício.',
       security: scope ? [{ bearerAuth: [] }] : [],
-    }, url,
+    },
   })
   const responses = result.schema.response as Record<string, object>
   if (example) Object.assign(result.schema.body as object, { examples: [example] })
