@@ -31,7 +31,8 @@ services:
     volumes:
       - messages:/var/lib/rabbitmq
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # Let the broker create its cookie before starting the diagnostic client.
+      test: ["CMD-SHELL", "test -s /var/lib/rabbitmq/.erlang.cookie && exec gosu rabbitmq rabbitmq-diagnostics -q check_port_connectivity"]
       interval: 5s
       timeout: 10s
       retries: 20
