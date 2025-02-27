@@ -1,6 +1,60 @@
 # Medição local de desempenho
 
-## Ambiente
+## Como repetir a medição
+
+Na raiz do repositório, use Linux, Node 22.24.0, pnpm 9.15.2, Docker Compose,
+OpenSSL, curl e k6 0.55.0 no PATH. Deixe a porta local 3000 livre e confira se
+`.env.load-fixtures` está ausente. Execute uma rodada por vez.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+pnpm test
+./load/run.sh
+STABLE_SECONDS=180 ./load/run.sh
+```
+
+Cada chamada cria um projeto Compose `dobraload` com credenciais temporárias
+e banco novo. O script gera 32 pares, alterna a direção por par, usa uma chave
+de idempotência por pedido e transfere um centavo. As 64 contas começam com
+100.000 centavos de saldo e o mesmo limite diário. O relay está ativo e não há
+webhooks cadastrados. O OpenTelemetry permanece ativo sem coletor externo.
+O limite de autenticação continua valendo e a carga usa um token emitido antes
+do aquecimento.
+
+O k6 aquece por 15 s a 50/s, espera 5 s e oferece 200/s com 100 usuários
+virtuais pré-alocados e teto de 300. O marcador de início vem de
+`exec.scenario.startTime`. O relatório usa os pontos de `http_reqs` com
+status 201 para contar conclusões no intervalo fechado no início e aberto no fim.
+
+| Campo | Como interpretar |
+| --- | --- |
+| `equivalent` | Todos os sucessos do cenário, inclusive tardios, divididos por sua duração programada. |
+| `effective` | Conclusões no intervalo divididas por 60 s no perfil curto ou por 120 s entre os segundos 30 e 150 no sustentado. |
+| `latency` e `successfulLatency` | p50, p95 e p99 em ms de todos os pedidos do cenário e dos sucessos, incluindo o encerramento. |
+| `drainMs` | Tempo em ms da última resposta HTTP até a última marca de publicação no outbox, ou zero se já havia esvaziado. |
+
+Repita cada perfil três vezes. Cada execução exige p95 da fase estável abaixo
+de 150 ms, sem falhas, interrupções ou descartes nas duas fases. O perfil de
+180 s exige ainda 24.000 conclusões nos 120 s centrais. Se a oferta exata
+limitar a contagem nas bordas, repita três vezes com
+`RATE=210 STABLE_SECONDS=180 ./load/run.sh` e registre essa oferta separadamente.
+
+O script confere os saldos, os pares, os eventos, os recibos, a drenagem e a
+fila de mensagens mortas. O número de transferências distintas deve coincidir
+com as respostas 201 das duas fases. A reconciliação roda mesmo se o limiar
+do k6 falhar. Os pontos e as contagens antes e depois da carga ficam no diretório
+local `.env.load-<identificador>`, ignorado pelo Git. O encerramento remove
+as credenciais de carga e preserva os volumes. Para reexaminar os resultados,
+use o diretório indicado no início da execução.
+
+```sh
+dir='.env.load-<identificador>'
+node --experimental-strip-types load/report.ts "$dir/points.ndjson" \
+  --check "$dir/before.json" "$dir/after.json"
+```
+
+## Ambiente das medições históricas
 
 | Item | Configuração |
 | --- | --- |
@@ -55,29 +109,6 @@ transferências coincidiu com o total de respostas 201 da medição.
 | Soma dos saldos em centavos | 0 |
 | CUSTOMER com saldo negativo | 0 |
 | Transferências com pares inconsistentes | 0 |
-
-## Reproduzir
-
-Com Node 22.12.0, pnpm 9.15.2, Docker e k6 0.55.0 instalados, use o terminal
-na raiz do projeto. Escolha um nome de Compose novo para obter volumes
-exclusivos, certifique-se de que a porta 3000 está livre e de que o arquivo
-local `.env.load-fixtures` não existe.
-
-```sh
-export COMPOSE_PROJECT_NAME=dobraload-demo
-./scripts/up.sh
-node --experimental-strip-types load/prepare.ts
-RUN_ID="$(date +%s)" k6 run --compatibility-mode=experimental_enhanced \
-  --summary-export=.env.load-summary.json --out json=.env.load-points.ndjson load/payments.ts
-./load/verify.sh
-docker compose down
-```
-
-O arquivo de fixtures contém token temporário e está excluído do Git.
-Ao repetir, remova esse arquivo local de forma segura antes de preparar novos
-clientes. Preserve os dados de outras instâncias. O comando down conserva
-os volumes. Os valores acima foram extraídos dos pontos do k6 agrupados
-por cenário e conferidos no PostgreSQL.
 
 ## Otimização da verificação de saldos
 
