@@ -27,7 +27,7 @@ test('migrates an empty PostgreSQL database', async t => {
     await container.stop()
   })
 
-  assert.equal((await provision(admin, migrationPassword, appPassword)).length, 6)
+  assert.equal((await provision(admin, migrationPassword, appPassword)).length, 7)
   assert.equal((await provision(admin, migrationPassword, appPassword)).length, 0)
   await Promise.all([app.connect(), owner.connect()])
   await checkDatabase(db)
@@ -73,6 +73,17 @@ test('migrates an empty PostgreSQL database', async t => {
       assert.equal((await app.query('SELECT * FROM transfers')).rowCount, 0)
       assert.equal((await app.query('SELECT * FROM ledger_entries')).rowCount, 0)
     }
+  })
+
+  await t.test('rejects isolated balance mutations and unposted ledger entries', async () => {
+    await assert.rejects(app.query('UPDATE accounts SET balance_cents=1 WHERE id=$1', [customer.id]), { code: '23514' })
+    await app.query('BEGIN')
+    const { id } = (await app.query(movement, ids)).rows[0]
+    await app.query(entry, [id, system.id, 'D', 10, -10])
+    await app.query(entry, [id, customer.id, 'C', 10, 10])
+    await assert.rejects(app.query('COMMIT'), { code: '23514' })
+    assert.equal((await app.query('SELECT * FROM transfers')).rowCount, 0)
+    assert.equal((await app.query('SELECT balance_cents FROM accounts WHERE id=$1', [customer.id])).rows[0].balance_cents, 0)
   })
 
   await t.test('accepts a matching pair and prevents mutations by app', async () => {
