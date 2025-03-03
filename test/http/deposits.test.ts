@@ -87,3 +87,18 @@ test('rolls back a late failure, releases the key and reconciles all balances', 
     await assert.rejects(command.execute(db), { code: '42501' })
   }
 })
+
+test('rejects fractional JSON tokens that round to safe integers', async t => {
+  const { app, login } = await fixture(t)
+  const customer = await login('accounts:write')
+  const admin = await login('admin')
+  const account = await app.inject({ method: 'POST', url: '/v1/accounts', headers: customer })
+  const headers = { ...admin, 'content-type': 'application/json', 'idempotency-key': 'precision' }
+  const send = (amount: string) => app.inject({ method: 'POST', url: '/v1/deposits', headers,
+    payload: '{"accountId":"' + account.json().id + '","amountCents":' + amount + '}' })
+  for (const amount of ['1.0000000000000001', '9007199254740990.5', '10000000000000000001e-19', '1e-400']) {
+    assert.equal((await send(amount)).statusCode, 400)
+  }
+  assert.equal((await send('1.00e2')).statusCode, 201)
+  assert.equal((await send('100')).json().amountCents, 100)
+})

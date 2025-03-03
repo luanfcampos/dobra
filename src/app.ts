@@ -1,3 +1,4 @@
+import { validateMoneyTokens } from './modules/transfers/money.ts'
 import { context, propagation, trace } from '@opentelemetry/api'
 import type { Span } from '@opentelemetry/api'
 import { tracer, traceFields } from './infra/telemetry.ts'
@@ -35,6 +36,17 @@ function problem(status: number, reason: string, detail: string) {
 export function createApp(options?: { db: Database, key: Uint8Array, webhookKey: Buffer, resolve?: Resolve, log?: Logger }) {
   const app = Fastify({
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
+  })
+
+  const parseJson = app.getDefaultJsonParser('error', 'error')
+  app.removeContentTypeParser('application/json')
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (request, body, done) => {
+    const json = typeof body === 'string' ? body : body.toString('utf8')
+    parseJson(request, json, (error, value) => {
+      if (error) return done(error)
+      try { validateMoneyTokens(json) } catch (reason) { return done(reason as Error) }
+      done(null, value)
+    })
   })
 
   const spans = new WeakMap<object, Span>()
