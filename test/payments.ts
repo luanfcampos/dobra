@@ -7,8 +7,8 @@ export async function payments(t: TestContext, poolSize = 10) {
   const context = await fixture(t, poolSize)
   const { app, login } = context
   const admin = await login('admin')
-  async function account(balance = 0) {
-    const headers = await login('accounts:write', 'accounts:read', 'transfers:write', 'transfers:read', 'webhooks:write')
+  async function account(balance = 0, authorization?: { authorization: string }) {
+    const headers = authorization ?? await login('accounts:write', 'accounts:read', 'transfers:write', 'transfers:read', 'webhooks:write')
     const created = await app.inject({ method: 'POST', url: '/v1/accounts', headers })
     assert.equal(created.statusCode, 201)
     const id: string = created.json().id
