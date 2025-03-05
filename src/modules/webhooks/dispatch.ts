@@ -6,8 +6,8 @@ import { deadLetters, deliveries } from '../../infra/rabbit.ts'
 
 export async function dispatchNext(db: Database, send: Publish, now = new Date()) {
   return db.transaction().execute(async tx => {
-    const [row] = (await sql<Task & { attempts: number }>`
-      SELECT event_id AS "eventId", endpoint_id AS "endpointId", attempts
+    const [row] = (await sql<Task & { attempts: number, status: string }>`
+      SELECT event_id AS "eventId", endpoint_id AS "endpointId", attempts, status
       FROM webhook_deliveries
       WHERE (dispatch_pending AND next_attempt_at <= ${now})
          OR (status = 'PENDING' AND lease_until <= ${now})
@@ -15,7 +15,7 @@ export async function dispatchNext(db: Database, send: Publish, now = new Date()
     `.execute(tx)).rows
     if (!row) return false
     const { eventId, endpointId, attempts } = row
-    const terminal = attempts >= 5
+    const terminal = row.status === 'DEAD' || attempts >= 5
     const [event] = (await sql<{ traceparent: string | null }>`
       SELECT traceparent FROM outbox_events WHERE id = ${eventId}
     `.execute(tx)).rows

@@ -48,3 +48,22 @@ test('persists five HTTP 500 attempts and retries a lost DLQ publish', async t =
   assert.deepEqual(JSON.parse(dead.content.toString()), task)
   channel.ack(dead)
 })
+
+test('moves disabled endpoints to the DLQ without an HTTP attempt', async t => {
+  const { db, owner, webhookKey, task } = await setup(t)
+  const { channel } = await rabbit(t)
+  const send = publisher(channel)
+  await publishNext(db, send)
+  await sql`UPDATE webhook_endpoints SET active=false WHERE id=${task.endpointId}`.execute(owner)
+  let calls = 0
+  await deliver(db, webhookKey, task, { resolve, transport: async () => { calls++; return 204 } })
+  assert.equal(calls, 0)
+  assert.equal(await dispatchNext(db, send), true)
+  assert.equal(await dispatchNext(db, send), false)
+  assert.deepEqual((await sql`SELECT status, attempts, dispatch_pending FROM webhook_deliveries`.execute(db)).rows,
+    [{ status: 'DEAD', attempts: 0, dispatch_pending: false }])
+  const dead = await channel.get(deadLetters, { noAck: false })
+  assert.ok(dead)
+  assert.deepEqual(JSON.parse(dead.content.toString()), task)
+  channel.ack(dead)
+})

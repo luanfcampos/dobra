@@ -17,6 +17,14 @@ interface Claim {
 export async function deliver(db: Database, key: Buffer, task: Task, options: DeliveryOptions = {}) {
   const { eventId, endpointId } = task
   const now = options.now?.() ?? new Date()
+  await sql`
+    UPDATE webhook_deliveries d SET status='DEAD', dispatch_pending=true,
+      next_attempt_at=${now}, lease_until=NULL
+    FROM webhook_endpoints w
+    WHERE d.event_id=${eventId} AND d.endpoint_id=${endpointId}
+      AND w.id=d.endpoint_id AND NOT w.active AND d.status='PENDING'
+      AND (d.lease_until IS NULL OR d.lease_until <= ${now})
+  `.execute(db)
   const [claim] = (await sql<Claim>`
     UPDATE webhook_deliveries d SET attempts = attempts + 1, dispatch_pending = false,
       lease_until = ${now}::timestamptz + interval '30 seconds'
