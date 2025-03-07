@@ -2,7 +2,7 @@ import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics'
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http'
 import type { Database } from '../db.ts'
 import { sql } from 'kysely'
-import { context, propagation, trace, metrics, isSpanContextValid } from '@opentelemetry/api'
+import { context, propagation, trace, metrics, isSpanContextValid, SpanStatusCode } from '@opentelemetry/api'
 import type { Span } from '@opentelemetry/api'
 import { NodeSDK } from '@opentelemetry/sdk-node'
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http'
@@ -31,7 +31,11 @@ export function traceFields(span?: Span) {
 export async function traced<T>(name: string, headers: Record<string, unknown>, run: () => Promise<T>) {
   const parent = propagation.extract(context.active(), headers)
   return tracer.startActiveSpan(name, {}, parent, async span => {
-    try { return await run() } finally { span.end() }
+    try { return await run() }
+    catch (error) {
+      span.setStatus({ code: SpanStatusCode.ERROR })
+      throw error
+    } finally { span.end() }
   })
 }
 
