@@ -10,6 +10,7 @@ if [ ! -e .env ]; then
     done > .env
   )
 fi
+chmod 600 .env
 if ! grep -q "^JWT_SECRET=" .env; then
   secret=$(openssl rand -hex 32)
   printf "JWT_SECRET=%s\n" "$secret" >> .env

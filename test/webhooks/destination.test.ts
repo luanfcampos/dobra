@@ -21,3 +21,12 @@ test('rechecks DNS and rejects every mixed response', async () => {
   assert.equal((await destination(url, resolve)).address, '8.8.8.8')
   while (answers.length) await assert.rejects(destination(url, resolve), { statusCode: 400 })
 })
+
+test('rejects URL fragments and userinfo before DNS resolution', async () => {
+  let calls = 0
+  const resolve = async () => { calls++; return ['8.8.8.8'] }
+  for (const url of ['https://demo.invalid/hook#fragment', 'https://demo:secret@demo.invalid']) {
+    await assert.rejects(destination(url, resolve), { statusCode: 400 })
+  }
+  assert.equal(calls, 0)
+})
