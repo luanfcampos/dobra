@@ -27,7 +27,7 @@ test('migrates an empty PostgreSQL database', async t => {
     await container.stop()
   })
 
-  assert.equal((await provision(admin, migrationPassword, appPassword)).length, 7)
+  assert.equal((await provision(admin, migrationPassword, appPassword)).length, 8)
   assert.equal((await provision(admin, migrationPassword, appPassword)).length, 0)
   await Promise.all([app.connect(), owner.connect()])
   await checkDatabase(db)
@@ -84,6 +84,19 @@ test('migrates an empty PostgreSQL database', async t => {
     await assert.rejects(app.query('COMMIT'), { code: '23514' })
     assert.equal((await app.query('SELECT * FROM transfers')).rowCount, 0)
     assert.equal((await app.query('SELECT balance_cents FROM accounts WHERE id=$1', [customer.id])).rows[0].balance_cents, 0)
+  })
+
+  await t.test('rejects an incorrect intermediate balance even with correct final amounts', async () => {
+    await app.query('BEGIN')
+    const { id: first } = (await app.query(movement, ids)).rows[0]
+    const { id: second } = (await app.query(movement, ids)).rows[0]
+    await app.query('UPDATE accounts SET balance_cents=CASE WHEN id=$1 THEN -20 ELSE 20 END', [system.id])
+    await app.query(entry, [first, system.id, 'D', 10, -9])
+    await app.query(entry, [first, customer.id, 'C', 10, 10])
+    await app.query(entry, [second, system.id, 'D', 10, -20])
+    await app.query(entry, [second, customer.id, 'C', 10, 20])
+    await assert.rejects(app.query('COMMIT'), { code: '23514' })
+    assert.equal((await app.query('SELECT * FROM transfers')).rowCount, 0)
   })
 
   await t.test('accepts a matching pair and prevents mutations by app', async () => {
