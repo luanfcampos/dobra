@@ -78,3 +78,31 @@ Ao repetir, remova esse arquivo local de forma segura antes de preparar novos
 clientes. Preserve os dados de outras instâncias. O comando down conserva
 os volumes. Os valores acima foram extraídos dos pontos do k6 agrupados
 por cenário e conferidos no PostgreSQL.
+
+## Otimização da verificação de saldos
+
+A adição de verificações contábeis no commit da transação introduziu consultas
+que somavam repetidamente o histórico de cada conta. Uma nova medição
+comparou essas verificações com uma versão que valida a cadeia de saldos
+por meio do índice existente, incluindo os lançamentos vizinhos.
+
+As duas execuções usaram bancos descartáveis, 32 pares de contas, o mesmo
+aquecimento e a mesma janela de 60 segundos a 200 requisições/s.
+Nenhuma delas teve falhas HTTP ou divergências contábeis.
+
+| Métrica da janela estável | Antes da otimização | Depois da otimização |
+| --- | ---: | ---: |
+| Transferências concluídas | 6.736 | 9.005 |
+| Vazão equivalente (transferências/s) | 112,27 | 150,08 |
+| Iterações descartadas | 5.265 | 2.995 |
+| p50 (ms) | 2.676,19 | 1.879,34 |
+| p95 (ms) | 3.465,52 | 2.651,41 |
+| p99 (ms) | 3.699,94 | 2.808,70 |
+| Tempo médio por chamada da função de verificação (ms) | 1,98 | 0,33 |
+
+O ganho de vazão foi de aproximadamente 34% em relação à referência com as
+novas verificações financeiras. O custo médio da função caiu aproximadamente
+83%. A meta de desempenho continua pendente. O gerador ainda atingiu o limite
+de 300 VUs e descartou iterações. A causa de toda a latência restante não foi
+isolada. A primeira medição deste documento usava uma implementação anterior
+às verificações adicionais de saldo e serve como referência histórica separada.
