@@ -1,12 +1,12 @@
 import { traced } from '../../infra/telemetry.ts'
 import { sql } from 'kysely'
-import type { Database } from '../../db.ts'
+import type { Database, DeliveryStatus } from '../../db.ts'
 import type { Publish, Task } from '../../infra/publish.ts'
 import { deadLetters, deliveries } from '../../infra/rabbit.ts'
 
 export async function dispatchNext(db: Database, send: Publish, now = new Date()) {
   return db.transaction().execute(async tx => {
-    const [row] = (await sql<Task & { attempts: number, status: string }>`
+    const [row] = (await sql<Task & { attempts: number, status: DeliveryStatus }>`
       SELECT event_id AS "eventId", endpoint_id AS "endpointId", attempts, status
       FROM webhook_deliveries
       WHERE (dispatch_pending AND next_attempt_at <= ${now})
