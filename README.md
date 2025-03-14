@@ -63,6 +63,8 @@ O comando gera credenciais locais, inicializa os serviços e aplica as migraçõ
 - [Swagger UI](http://127.0.0.1:3000/docs)
 - [OpenAPI](http://127.0.0.1:3000/docs/json)
 - [Healthcheck](http://127.0.0.1:3000/health)
+- [Prontidão dos serviços](http://127.0.0.1:3000/ready)
+O healthcheck verifica o banco. A prontidão verifica também a disponibilidade do relay e do consumidor.
 
 Para encerrar os serviços preservando os volumes:
 

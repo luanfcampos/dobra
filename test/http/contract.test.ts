@@ -14,7 +14,15 @@ test('serves Swagger UI and ten documented operations', async t => {
   const spec = (await app.inject('/docs/json')).json()
   assert.equal(spec.openapi, '3.0.3')
   assert.equal(spec.components.securitySchemes.bearerAuth.scheme, 'bearer')
-  assert.equal(Object.keys(spec.paths).length, 10)
+  const expected = [
+    'POST /v1/auth/token', 'POST /v1/accounts', 'GET /v1/accounts/{id}',
+    'POST /v1/accounts/{id}/keys', 'GET /v1/accounts/{id}/statement',
+    'POST /v1/deposits', 'POST /v1/transfers', 'GET /v1/transfers/{id}',
+    'POST /v1/transfers/{id}/refunds', 'POST /v1/webhook-endpoints',
+  ]
+  const actual = Object.entries(spec.paths).flatMap(([path, operations]) =>
+    Object.keys(operations as object).map(method => method.toUpperCase() + ' ' + path))
+  assert.deepEqual(actual.sort(), expected.sort())
   assert.ok(spec.paths["/v1/webhook-endpoints"].post)
   for (const path of Object.keys(spec.paths)) {
     const operation = spec.paths[path].get ?? spec.paths[path].post
