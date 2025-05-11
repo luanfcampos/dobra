@@ -16,6 +16,11 @@ const input = z.discriminatedUnion('type', [
   z.object({ type: z.literal('PHONE'), key: phone }).strict(),
   z.object({ type: z.literal('RANDOM') }).strict(),
 ])
+const keysOutput = z.object({
+  items: z.array(z.object({
+    key: z.string(), type: z.enum(['EMAIL', 'PHONE', 'RANDOM']), createdAt: z.coerce.date(),
+  })),
+})
 
 export function registerKeys(app: FastifyInstance, db: Database, authorize: Authorize) {
   app.post('/v1/accounts/:id/keys', { schema: contract({
@@ -31,5 +36,16 @@ export function registerKeys(app: FastifyInstance, db: Database, authorize: Auth
       .onConflict(oc => oc.column('key').doNothing()).returning(['key', 'type']).executeTakeFirst()
     if (!created) throw new Problem(422, 'key-already-registered', 'Chave já cadastrada.')
     return reply.code(201).send(created)
+  })
+
+  app.get('/v1/accounts/:id/keys', { schema: contract({
+    summary: 'Listar chaves da conta', scope: 'accounts:read', params: pathId,
+    output: keysOutput, errors: [404],
+  }) }, async request => {
+    const clientId = await authorize(request, 'accounts:read')
+    const account = await ownedAccount(db, clientId, request.params)
+    const items = await db.selectFrom('pix_keys').select(['key', 'type', 'created_at as createdAt'])
+      .where('account_id', '=', account.id).orderBy('created_at').orderBy('key').execute()
+    return { items }
   })
 }

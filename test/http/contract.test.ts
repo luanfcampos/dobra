@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { createApp } from '../../src/app.ts'
 import { connect } from '../../src/db.ts'
 
-test('serves Swagger UI and eleven documented operations', async t => {
+test('serves Swagger UI and twelve documented operations', async t => {
   const db = connect('postgres://127.0.0.1/dobra')
   const app = createApp({ db, key: randomBytes(32), webhookKey: randomBytes(32) })
   t.after(async () => { await app.close(); await db.destroy() })
@@ -16,7 +16,7 @@ test('serves Swagger UI and eleven documented operations', async t => {
   assert.equal(spec.components.securitySchemes.bearerAuth.scheme, 'bearer')
   const expected = [
     'POST /v1/auth/token', 'POST /v1/accounts', 'GET /v1/accounts', 'GET /v1/accounts/{id}',
-    'POST /v1/accounts/{id}/keys', 'GET /v1/accounts/{id}/statement',
+    'POST /v1/accounts/{id}/keys', 'GET /v1/accounts/{id}/keys', 'GET /v1/accounts/{id}/statement',
     'POST /v1/deposits', 'POST /v1/transfers', 'GET /v1/transfers/{id}',
     'POST /v1/transfers/{id}/refunds', 'POST /v1/webhook-endpoints',
   ]

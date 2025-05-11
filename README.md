@@ -112,8 +112,10 @@ Depósitos, transferências e devoluções exigem o cabeçalho `Idempotency-Key`
 | --- | --- | --- |
 | POST | `/v1/auth/token` | Emitir token |
 | POST | `/v1/accounts` | Criar conta |
+| GET | `/v1/accounts` | Listar contas |
 | GET | `/v1/accounts/{id}` | Consultar conta |
 | POST | `/v1/accounts/{id}/keys` | Cadastrar chave |
+| GET | `/v1/accounts/{id}/keys` | Listar chaves |
 | GET | `/v1/accounts/{id}/statement` | Consultar extrato |
 | POST | `/v1/deposits` | Realizar depósito |
 | POST | `/v1/transfers` | Realizar transferência |

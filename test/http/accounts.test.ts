@@ -86,6 +86,56 @@ test('lists only the customer accounts of the authenticated client ordered by cr
   assert.equal((await app.inject({ url: '/v1/accounts', headers: { authorization: 'Bearer invalid' } })).statusCode, 401)
 })
 
+test('lists the keys of an owned account and hides foreign or missing accounts', async t => {
+  const { app, login, owner } = await fixture(t)
+  const holder = await login('accounts:write', 'accounts:read')
+  const other = await login('accounts:read')
+  const writer = await login('accounts:write')
+  const created = await app.inject({ method: 'POST', url: '/v1/accounts', headers: holder })
+  const id = created.json().id as string
+  const emptyAccount = await app.inject({ method: 'POST', url: '/v1/accounts', headers: holder })
+  const keysUrl = '/v1/accounts/' + id + '/keys'
+  const empty = await app.inject({ url: '/v1/accounts/' + emptyAccount.json().id + '/keys', headers: holder })
+  assert.equal(empty.statusCode, 200)
+  assert.deepEqual(empty.json(), { items: [] })
+
+  const register = async (payload: object) => {
+    const response = await app.inject({ method: 'POST', url: keysUrl, headers: holder, payload })
+    assert.equal(response.statusCode, 201)
+    return response.json()
+  }
+  const email = await register({ type: 'EMAIL', key: 'ana@example.invalid' })
+  const phone = await register({ type: 'PHONE', key: '+000 11 2345 6789' })
+  const random = await register({ type: 'RANDOM' })
+  await owner.updateTable('pix_keys').set({ created_at: new Date('2025-01-01T00:00:03Z') })
+    .where('key', '=', email.key).execute()
+  await owner.updateTable('pix_keys').set({ created_at: new Date('2025-01-01T00:00:01Z') })
+    .where('key', '=', phone.key).execute()
+  await owner.updateTable('pix_keys').set({ created_at: new Date('2025-01-01T00:00:02Z') })
+    .where('key', '=', random.key).execute()
+
+  const response = await app.inject({ url: keysUrl, headers: holder })
+  assert.equal(response.statusCode, 200)
+  const items = response.json().items as Record<string, unknown>[]
+  assert.deepEqual(items.map(item => [item.key, item.type]), [
+    [phone.key, 'PHONE'], [random.key, 'RANDOM'], [email.key, 'EMAIL'],
+  ])
+  for (const item of items) {
+    assert.deepEqual(Object.keys(item).sort(), ['createdAt', 'key', 'type'])
+    assert.equal(new Date(String(item.createdAt)).toISOString(), item.createdAt)
+  }
+  assert.equal(response.body.includes('account_id'), false)
+  assert.equal((await app.inject({ url: keysUrl })).statusCode, 401)
+  assert.equal((await app.inject({ url: keysUrl, headers: { authorization: 'Bearer invalid' } })).statusCode, 401)
+  assert.equal((await app.inject({ url: keysUrl, headers: writer })).statusCode, 403)
+  for (const url of ['/v1/accounts/' + id + '/keys', '/v1/accounts/' + randomUUID() + '/keys']) {
+    const denied = await app.inject({ url, headers: other })
+    assert.equal(denied.statusCode, 404)
+    assert.equal(denied.json().type, 'urn:dobra:problem:account-not-found')
+    assert.equal(denied.body.includes(email.key), false)
+  }
+})
+
 test('hides foreign accounts from reads and key registration', async t => {
   const { app, login } = await fixture(t)
   const owner = await login('accounts:write', 'accounts:read')
