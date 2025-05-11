@@ -51,6 +51,41 @@ test('normalizes simulated keys and enforces global uniqueness', async t => {
   assert.equal((await first({ type: 'EMAIL', key: 'ana@other.invalid' })).statusCode, 400)
 })
 
+test('lists only the customer accounts of the authenticated client ordered by creation and id', async t => {
+  const { app, login, owner } = await fixture(t)
+  const first = await login('accounts:write', 'accounts:read')
+  const second = await login('accounts:write', 'accounts:read')
+  const reader = await login('accounts:read')
+  const empty = await app.inject({ url: '/v1/accounts', headers: reader })
+  assert.equal(empty.statusCode, 200)
+  assert.deepEqual(empty.json(), { items: [] })
+
+  const create = async (headers: Record<string, string>) => {
+    const response = await app.inject({ method: 'POST', url: '/v1/accounts', headers })
+    assert.equal(response.statusCode, 201)
+    return response.json()
+  }
+  const older = await create(first)
+  const tiedA = await create(first)
+  const tiedB = await create(first)
+  const foreign = await create(second)
+  await owner.updateTable('accounts').set({ created_at: new Date('2025-01-01T00:00:00Z') })
+    .where('id', '=', older.id).execute()
+  await owner.updateTable('accounts').set({ created_at: new Date('2025-01-02T00:00:00Z') })
+    .where('id', 'in', [tiedA.id, tiedB.id]).execute()
+
+  const response = await app.inject({ url: '/v1/accounts', headers: first })
+  assert.equal(response.statusCode, 200)
+  const tied = [tiedA, tiedB].sort((a, b) => (a.id < b.id ? -1 : 1))
+  assert.deepEqual(response.json(), { items: [older, ...tied] })
+  assert.equal(response.body.includes(foreign.id), false)
+
+  assert.equal((await app.inject({ url: '/v1/accounts' })).statusCode, 401)
+  const writer = await login('accounts:write')
+  assert.equal((await app.inject({ url: '/v1/accounts', headers: writer })).statusCode, 403)
+  assert.equal((await app.inject({ url: '/v1/accounts', headers: { authorization: 'Bearer invalid' } })).statusCode, 401)
+})
+
 test('hides foreign accounts from reads and key registration', async t => {
   const { app, login } = await fixture(t)
   const owner = await login('accounts:write', 'accounts:read')

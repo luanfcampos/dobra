@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { LocalPostgres, password } from '../postgres.ts'
 import pg from 'pg'
+import { runner } from 'node-pg-migrate'
 import { provision, roleUrl } from '../../scripts/provision.ts'
 import { checkDatabase, connect, parseInt8 } from '../../src/db.ts'
 
@@ -11,6 +12,34 @@ test('checks both safe integer limits', () => {
   assert.equal(parseInt8('-9007199254740991'), Number.MIN_SAFE_INTEGER)
   assert.throws(() => parseInt8('9007199254740992'), RangeError)
   assert.throws(() => parseInt8('-9007199254740992'), RangeError)
+})
+
+test('applies the lookup indexes to a database migrated through the previous step', async t => {
+  const container = await new LocalPostgres().withPassword(password()).start()
+  const admin = container.getConnectionUri()
+  const migrationPassword = password()
+  const appPassword = password()
+  const client = new pg.Client({ connectionString: admin })
+  t.after(async () => { await client.end(); await container.stop() })
+  await client.connect()
+  await client.query('BEGIN')
+  for (const [role, secret] of [['migrator', migrationPassword], ['app', appPassword]] as const) {
+    await client.query(`CREATE ROLE ${role} LOGIN PASSWORD ${pg.escapeLiteral(secret)}`)
+  }
+  await client.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC')
+  await client.query('GRANT CREATE, USAGE ON SCHEMA public TO migrator')
+  await client.query('COMMIT')
+  const options = {
+    databaseUrl: roleUrl(admin, 'migrator', migrationPassword),
+    migrationsTable: 'migrations', dir: 'migrations', direction: 'up' as const,
+  }
+  const previous = await runner({ ...options, timestamp: true, count: 1741797383000 })
+  assert.equal(previous.length, 8)
+  const applied = await runner(options)
+  assert.equal(applied.length, 1)
+  const names = (await client.query("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")).rows
+    .map((row: { indexname: string }) => row.indexname)
+  for (const name of ['accounts_client', 'pix_keys_account']) assert.ok(names.includes(name), name)
 })
 
 test('migrates an empty PostgreSQL database', async t => {
@@ -27,10 +56,13 @@ test('migrates an empty PostgreSQL database', async t => {
     await container.stop()
   })
 
-  assert.equal((await provision(admin, migrationPassword, appPassword)).length, 8)
+  assert.equal((await provision(admin, migrationPassword, appPassword)).length, 9)
   assert.equal((await provision(admin, migrationPassword, appPassword)).length, 0)
   await Promise.all([app.connect(), owner.connect()])
   await checkDatabase(db)
+  const indexes = (await owner.query("SELECT indexname FROM pg_indexes WHERE schemaname = 'public'")).rows
+    .map((row: { indexname: string }) => row.indexname)
+  for (const name of ['accounts_client', 'pix_keys_account']) assert.ok(indexes.includes(name), name)
   const [system] = (await app.query('SELECT * FROM accounts')).rows
   assert.equal(system.kind, 'SYSTEM')
   assert.equal(system.balance_cents, 0)

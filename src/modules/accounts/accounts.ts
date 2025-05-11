@@ -30,6 +30,17 @@ export function registerAccounts(app: FastifyInstance, db: Database, authorize: 
     return reply.code(201).header('Location', `/v1/accounts/${account.id}`).send(account)
   })
 
+  app.get('/v1/accounts', { schema: contract({
+    summary: 'Listar contas', scope: 'accounts:read',
+    output: z.object({ items: z.array(accountOutput) }),
+  }) }, async request => {
+    const clientId = await authorize(request, 'accounts:read')
+    const items = await db.selectFrom('accounts').select(fields)
+      .where('client_id', '=', clientId).where('kind', '=', 'CUSTOMER')
+      .orderBy('created_at').orderBy('id').execute()
+    return { items }
+  })
+
   app.get('/v1/accounts/:id', { schema: contract({
     summary: 'Consultar conta', scope: 'accounts:read', params: pathId, output: accountOutput, errors: [404],
   }) }, async request => {
