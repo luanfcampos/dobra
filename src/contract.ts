@@ -17,6 +17,10 @@ export const statementOutput = z.object({
   items: z.array(z.object({
     id: z.number().int(), transferId: z.string().uuid(), direction: z.enum(['D', 'C']),
     amountCents: z.number().int(), balanceAfterCents: z.number().int(), createdAt: z.coerce.date(),
+    type: z.enum(['DEPOSIT', 'TRANSFER', 'REFUND']),
+    description: z.string().nullable(),
+    originalId: z.string().uuid().nullable(),
+    refundableCents: z.number().int().nullable(),
   })),
   nextCursor: z.string().nullable(),
 })

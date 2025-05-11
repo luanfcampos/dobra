@@ -55,15 +55,26 @@ export function registerAccounts(app: FastifyInstance, db: Database, authorize: 
     const client = await authorize(request, 'accounts:read')
     const account = await ownedAccount(db, client, request.params)
     const { cursor, limit } = statementQuery.parse(request.query)
+    const instant = new Date()
     const { rows } = await sql<{
       id: number, transferId: string, direction: 'D' | 'C', amountCents: number,
-      balanceAfterCents: number, createdAt: Date
+      balanceAfterCents: number, createdAt: Date, type: 'DEPOSIT' | 'TRANSFER' | 'REFUND',
+      description: string | null, originalId: string | null, refundableCents: number | null
     }>`
-      SELECT id, transfer_id AS "transferId", direction, amount_cents AS "amountCents",
-        balance_after_cents AS "balanceAfterCents", created_at AS "createdAt"
-      FROM ledger_entries WHERE account_id = ${account.id}
-        ${cursor ? sql`AND id < ${cursor}` : sql``}
-      ORDER BY id DESC LIMIT ${limit + 1}
+      SELECT l.id, l.transfer_id AS "transferId", l.direction, l.amount_cents AS "amountCents",
+        l.balance_after_cents AS "balanceAfterCents", l.created_at AS "createdAt",
+        t.type, t.description, t.original_id AS "originalId",
+        CASE WHEN l.direction = 'C' AND t.type = 'TRANSFER' THEN
+          CASE WHEN ${instant}::timestamptz > t.created_at + interval '2160 hours' THEN 0
+            ELSE GREATEST(t.amount_cents - COALESCE((
+              SELECT SUM(r.amount_cents) FROM transfers r WHERE r.original_id = t.id
+            ), 0), 0)::bigint
+          END
+        ELSE NULL END AS "refundableCents"
+      FROM ledger_entries l JOIN transfers t ON t.id = l.transfer_id
+      WHERE l.account_id = ${account.id}
+        ${cursor ? sql`AND l.id < ${cursor}` : sql``}
+      ORDER BY l.id DESC LIMIT ${limit + 1}
     `.execute(db)
     const items = rows.slice(0, limit)
     return { items, nextCursor: rows.length > limit ? String(items.at(-1)?.id) : null }
