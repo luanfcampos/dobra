@@ -9,17 +9,27 @@
   "scripts": {
     "dev": "node --watch --experimental-strip-types src/main.ts",
     "start": "node --experimental-strip-types src/main.ts",
-    "check": "tsc --noEmit",
+    "check": "tsc --noEmit && tsc --noEmit -p web/tsconfig.json",
+    "build": "vite build --config web/vite.config.ts",
+    "dev:web": "vite --config web/vite.config.ts",
     "test": "node --experimental-strip-types scripts/test.ts"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.1.6",
     "@testcontainers/postgresql": "12.2.3",
     "@testcontainers/rabbitmq": "12.2.3",
     "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
+    "@types/react": "19.1.4",
+    "@types/react-dom": "19.1.5",
+    "@vitejs/plugin-react": "4.4.1",
     "fast-check": "5.0.1",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
+    "tailwindcss": "4.1.6",
     "testcontainers": "12.2.3",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "vite": "6.3.5"
   },
   "dependencies": {
     "@fastify/rate-limit": "11.3.1",
