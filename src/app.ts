@@ -22,6 +22,7 @@ import type { Database } from './db.ts'
 import Fastify from 'fastify'
 import { randomUUID } from 'node:crypto'
 import { STATUS_CODES } from 'node:http'
+import { registerWeb } from './web.ts'
 
 function problem(status: number, reason: string, detail: string) {
   return {
@@ -33,7 +34,7 @@ function problem(status: number, reason: string, detail: string) {
   }
 }
 
-export function createApp(options?: { db: Database, key: Uint8Array, webhookKey: Buffer, resolve?: Resolve, log?: Logger, ready?: () => boolean }) {
+export function createApp(options?: { db: Database, key: Uint8Array, webhookKey: Buffer, resolve?: Resolve, log?: Logger, ready?: () => boolean, webDir?: string }) {
   const app = Fastify({
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
   })
@@ -116,6 +117,9 @@ export function createApp(options?: { db: Database, key: Uint8Array, webhookKey:
       registerTransfers(api, options.db, authorize)
       registerWebhooks(api, options.db, authorize, options.webhookKey, options.resolve)
     })
+    if (options.webDir) {
+      registerWeb(app, options.webDir)
+    }
   }
   return app
 }
