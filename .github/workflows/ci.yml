@@ -19,6 +19,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-audit pnpm@9.15.2
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
       - run: pnpm install --frozen-lockfile
+      - run: pnpm build
       - run: pnpm check
       - run: pnpm test
       - run: pnpm audit --audit-level critical

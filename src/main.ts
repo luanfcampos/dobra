@@ -27,6 +27,7 @@ let consumerReady = false
 const app = createApp({
   db, key: Buffer.from(config.JWT_SECRET, 'hex'), webhookKey,
   ready: () => relayReady && consumerReady,
+  webDir: '/app/web/dist',
 })
 const shutdown = new AbortController()
 const maintenance = maintainKeys(db, shutdown.signal)
