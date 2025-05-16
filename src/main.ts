@@ -9,6 +9,7 @@ const { maintainLedger } = await import("./modules/transfers/reconcile.ts")
 const { connect } = await import('./db.ts')
 const { z } = await import('zod')
 const { createApp } = await import('./app.ts')
+const { resolveWebDir } = await import('./web.ts')
 const config = z.object({
   DATABASE_URL: z.string().url(),
   RABBITMQ_URL: z.string().url(),
@@ -27,7 +28,7 @@ let consumerReady = false
 const app = createApp({
   db, key: Buffer.from(config.JWT_SECRET, 'hex'), webhookKey,
   ready: () => relayReady && consumerReady,
-  webDir: '/app/web/dist',
+  webDir: resolveWebDir(import.meta.url),
 })
 const shutdown = new AbortController()
 const maintenance = maintainKeys(db, shutdown.signal)

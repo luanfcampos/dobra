@@ -1,13 +1,16 @@
 import { useState, useEffect } from 'react'
 import { api } from '../lib/api.ts'
 import { formatAmount } from '../lib/money.ts'
+import type { MappedError } from '../lib/errors.ts'
+import type { Route } from '../lib/routes.ts'
 
 interface HomeScreenProps {
-  onNavigate: (route: string) => void
+  onNavigate: (route: Route) => void
   onLogout: () => void
+  onAuthError: (error: MappedError) => void
 }
 
-export function HomeScreen({ onNavigate, onLogout }: HomeScreenProps) {
+export function HomeScreen({ onNavigate, onLogout, onAuthError }: HomeScreenProps) {
   const [accounts, setAccounts] = useState<Array<{ id: string; status: string; balanceCents: number; dailyLimitCents: number; createdAt: string }>>([])
   const [selectedAccountId, setSelectedAccountId] = useState<string>('')
   const [loading, setLoading] = useState(true)
@@ -29,8 +32,12 @@ export function HomeScreen({ onNavigate, onLogout }: HomeScreenProps) {
         setSelectedAccountId(firstAccount.id)
       }
     } catch (err: unknown) {
-      const mapped = err as { message: string }
-      setError(mapped.message)
+      const mapped = err as MappedError
+      if (mapped?.action === 'login') {
+        onAuthError(mapped)
+        return
+      }
+      setError(mapped?.message ?? 'Não foi possível carregar as contas.')
     } finally {
       setLoading(false)
     }
@@ -42,12 +49,12 @@ export function HomeScreen({ onNavigate, onLogout }: HomeScreenProps) {
     <section id="inicio" className="screen" aria-labelledby="inicio-title">
       <header className="app-header">
         <div className="header-inner">
-          <a className="brand" href="#inicio" aria-label="Dobra, início">
+          <a className="brand" href="#/home" aria-label="Dobra, início">
             <span className="brand-name">dobra</span>
             <span className="brand-desc">carteira de simulação</span>
           </a>
           <nav className="app-nav" aria-label="Navegação da carteira">
-            <a href="#inicio" aria-current="page">Início</a>
+            <a href="#/home" aria-current="page">Início</a>
             <button type="button" className="navlink" disabled>Extrato</button>
             <button type="button" className="navlink" onClick={() => onNavigate('accounts')}>Contas e chaves</button>
             <button type="button" className="navlink" onClick={onLogout}>Sair</button>

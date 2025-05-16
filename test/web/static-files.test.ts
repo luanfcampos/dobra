@@ -106,3 +106,15 @@ test('API starts normally without webDir and / returns 404', async t => {
   const res = await app.inject('/')
   assert.equal(res.statusCode, 404)
 })
+
+test('API starts when the web directory does not exist and / returns 404', async t => {
+  const missing = join(tmpdir(), `dobra-missing-${randomBytes(6).toString('hex')}`)
+  const app = createApp({ db: null as any, key: randomBytes(32), webhookKey: randomBytes(32), webDir: missing })
+  t.after(async () => { await app.close() })
+
+  const root = await app.inject('/')
+  assert.equal(root.statusCode, 404)
+
+  const asset = await app.inject('/app/asset.js')
+  assert.equal(asset.statusCode, 404)
+})

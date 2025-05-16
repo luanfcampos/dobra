@@ -1,5 +1,5 @@
 import { getToken, clearAuth } from './auth.ts'
-import type { MappedError } from './errors.ts'
+import type { MappedError, Problem } from './errors.ts'
 import { mapProblem } from './errors.ts'
 
 const API_BASE = '/v1'
@@ -24,52 +24,54 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     headers['Idempotency-Key'] = options.idempotencyKey
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  })
-
-  if (response.status === 401) {
-    clearAuth()
-    throw { type: 'unauthorized', status: 401 }
+  let response: Response
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    })
+  } catch {
+    throw mapProblem(null, { isNetworkError: true })
   }
 
-  const contentType = response.headers.get('content-type') ?? ''
-
   if (!response.ok) {
-    let problem: { type: string; title: string; status: number; detail: string; instance: string } | null = null
-    let retryAfter: number | undefined
-
-    const retryAfterHeader = response.headers.get('retry-after')
-    if (retryAfterHeader) {
-      retryAfter = parseInt(retryAfterHeader, 10)
-    }
-
+    const contentType = response.headers.get('content-type') ?? ''
+    let problem: Problem | null = null
     if (contentType.includes('application/problem+json') || contentType.includes('application/json')) {
       try {
-        problem = await response.json()
+        problem = await response.json() as Problem
       } catch {
         problem = null
       }
     }
 
-    if (problem) {
-      const mapped = mapProblem(problem, { retryAfter })
-      throw mapped
+    if (response.status === 401) {
+      clearAuth()
+      if (path === '/auth/token') {
+        throw { message: 'Credenciais inválidas. Confira client_id e client_secret.', action: 'field' } satisfies MappedError
+      }
+      throw { message: 'Sessão expirada. Entre novamente.', action: 'login' } satisfies MappedError
     }
 
-    const mapped = mapProblem(null, {
+    const retryAfterHeader = response.headers.get('retry-after')
+    const parsedRetryAfter = retryAfterHeader ? Number.parseInt(retryAfterHeader, 10) : undefined
+    const retryAfter = Number.isFinite(parsedRetryAfter) ? parsedRetryAfter : undefined
+
+    if (problem) {
+      throw mapProblem(problem, { retryAfter })
+    }
+
+    throw mapProblem(null, {
       isNonJson: true,
       status: response.status,
     })
-    throw mapped
   }
 
   if (response.status === 204) {
     return undefined as T
   }
 
-  return response.json()
+  return response.json() as Promise<T>
 }
 
 export const api = {

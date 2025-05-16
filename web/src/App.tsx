@@ -2,87 +2,96 @@ import { useState, useEffect, useCallback } from 'react'
 import { LoginScreen } from './screens/LoginScreen.tsx'
 import { HomeScreen } from './screens/HomeScreen.tsx'
 import { Disclaimer } from './components/Disclaimer.tsx'
-import { ErrorToast } from './components/ErrorToast.tsx'
-import { getToken, clearAuth, getLastRoute, setLastRoute, isAuthenticated } from './lib/auth.ts'
+import { clearAuth, getLastRoute, setLastRoute, isAuthenticated } from './lib/auth.ts'
+import { parseRoute, routeToHash, type Route } from './lib/routes.ts'
 import type { MappedError } from './lib/errors.ts'
 
-type Route = 'login' | 'home' | 'accounts' | 'statement' | 'transfer' | 'refund' | 'test-deposit'
+function requiresAuth(route: Route): boolean {
+  return route !== 'login' && route !== 'test-deposit'
+}
 
-function parseHash(): Route {
-  const hash = window.location.hash.slice(1)
-  if (hash.startsWith('refund/')) return 'refund'
-  const validRoutes: Route[] = ['login', 'home', 'accounts', 'statement', 'transfer', 'test-deposit']
-  return validRoutes.includes(hash as Route) ? (hash as Route) : 'login'
+function initialRoute(): Route {
+  const parsed = parseRoute(window.location.hash)
+  const target = parsed ?? (isAuthenticated() ? 'home' : 'login')
+  if (requiresAuth(target) && !isAuthenticated()) {
+    setLastRoute(routeToHash(target))
+    return 'login'
+  }
+  return target
 }
 
 export function App() {
-  const [route, setRoute] = useState<Route>(() => parseHash())
-  const [token, setToken] = useState<string | null>(() => getToken())
-  const [error, setError] = useState<MappedError | null>(null)
+  const [route, setRoute] = useState<Route>(() => initialRoute())
+  const [authenticated, setAuthenticated] = useState<boolean>(() => isAuthenticated())
+  const [loginNotice, setLoginNotice] = useState<string | null>(null)
 
   const navigate = useCallback((newRoute: Route) => {
     setRoute(newRoute)
-    if (newRoute !== 'login') setLastRoute(`#/${newRoute}`)
-    window.location.hash = newRoute
+    if (newRoute !== 'login') setLastRoute(routeToHash(newRoute))
+    window.location.hash = routeToHash(newRoute)
   }, [])
 
-  const navigateString = useCallback((route: string) => {
-    const r = route as Route
-    setRoute(r)
-    if (r !== 'login') setLastRoute(`#/${r}`)
-    window.location.hash = r
+  useEffect(() => {
+    if (parseRoute(window.location.hash) !== route) {
+      window.history.replaceState(null, '', routeToHash(route))
+    }
+  }, [route])
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const next = parseRoute(window.location.hash)
+      if (next === null) return
+      if (requiresAuth(next) && !isAuthenticated()) {
+        setLastRoute(routeToHash(next))
+        setAuthenticated(false)
+        setRoute('login')
+        window.history.replaceState(null, '', routeToHash('login'))
+        return
+      }
+      setAuthenticated(isAuthenticated())
+      setRoute(next)
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
 
-  const handleLogin = useCallback((newToken: string) => {
-    setToken(newToken)
-    const target = getLastRoute()
-    navigate(target.startsWith('#/') ? target.slice(2) as Route : 'home')
+  const handleLogin = useCallback(() => {
+    setAuthenticated(true)
+    setLoginNotice(null)
+    const target = parseRoute(getLastRoute()) ?? 'home'
+    navigate(requiresAuth(target) ? target : 'home')
   }, [navigate])
 
   const handleLogout = useCallback(() => {
     clearAuth()
-    setToken(null)
+    setAuthenticated(false)
+    setLoginNotice(null)
     navigate('login')
   }, [navigate])
 
-  const handleError = useCallback((err: MappedError) => {
-    setError(err)
-    if (err.action === 'login') {
-      handleLogout()
-    }
-  }, [handleLogout])
-
-  const clearError = useCallback(() => setError(null), [])
-
-  useEffect(() => {
-    const onHashChange = () => {
-      const newRoute = parseHash()
-      if (newRoute !== route) {
-        if (newRoute !== 'login' && !isAuthenticated()) {
-          window.location.hash = 'login'
-        } else {
-          setRoute(newRoute)
-        }
-      }
-    }
-    window.addEventListener('hashchange', onHashChange)
-    return () => window.removeEventListener('hashchange', onHashChange)
+  const handleAuthError = useCallback((authError: MappedError) => {
+    clearAuth()
+    setAuthenticated(false)
+    setLoginNotice(authError.message)
+    if (requiresAuth(route)) setLastRoute(routeToHash(route))
+    setRoute('login')
+    window.location.hash = routeToHash('login')
   }, [route])
 
-  const requiresAuth = route !== 'login' && route !== 'test-deposit'
-  const showScreen = !requiresAuth || isAuthenticated()
+  const showScreen = !requiresAuth(route) || authenticated
 
   return (
     <>
       <a className="skip-link" href="#conteudo">
         Pular para o conteúdo
       </a>
-      {error && <ErrorToast error={error} onClose={clearError} />}
       <main id="conteudo" tabIndex={-1}>
-        {route === 'login' && <LoginScreen onLogin={handleLogin} />}
+        {route === 'login' && <LoginScreen onLogin={handleLogin} notice={loginNotice} />}
         {showScreen && route !== 'login' && (
           <>
-            {route === 'home' && <HomeScreen onNavigate={navigateString} onLogout={handleLogout} />}
+            {route === 'home' && (
+              <HomeScreen onNavigate={navigate} onLogout={handleLogout} onAuthError={handleAuthError} />
+            )}
             {route === 'accounts' && <div>Contas e chaves (em construção)</div>}
             {route === 'statement' && <div>Extrato (em construção)</div>}
             {route === 'transfer' && <div>Transferir (em construção)</div>}

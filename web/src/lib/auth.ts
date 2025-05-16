@@ -1,34 +1,32 @@
-const TOKEN_KEY = 'dobra_token'
-const TOKEN_EXPIRY_KEY = 'dobra_token_expiry'
-const LAST_ROUTE_KEY = 'dobra_last_route'
+let token: string | null = null
+let expiresAt = 0
+let lastRoute = '#/home'
 
 export function getToken(): string | null {
-  const token = sessionStorage.getItem(TOKEN_KEY)
-  const expiry = sessionStorage.getItem(TOKEN_EXPIRY_KEY)
-  if (!token || !expiry) return null
-  if (Date.now() > parseInt(expiry, 10)) {
+  if (!token) return null
+  if (Date.now() >= expiresAt) {
     clearAuth()
     return null
   }
   return token
 }
 
-export function setToken(token: string, expiresIn = 15 * 60 * 1000): void {
-  sessionStorage.setItem(TOKEN_KEY, token)
-  sessionStorage.setItem(TOKEN_EXPIRY_KEY, String(Date.now() + expiresIn))
+export function setToken(newToken: string, expiresInSeconds: number): void {
+  token = newToken
+  expiresAt = Date.now() + expiresInSeconds * 1000
 }
 
 export function clearAuth(): void {
-  sessionStorage.removeItem(TOKEN_KEY)
-  sessionStorage.removeItem(TOKEN_EXPIRY_KEY)
+  token = null
+  expiresAt = 0
 }
 
 export function getLastRoute(): string {
-  return sessionStorage.getItem(LAST_ROUTE_KEY) ?? '#/home'
+  return lastRoute
 }
 
 export function setLastRoute(route: string): void {
-  sessionStorage.setItem(LAST_ROUTE_KEY, route)
+  lastRoute = route
 }
 
 export function isAuthenticated(): boolean {

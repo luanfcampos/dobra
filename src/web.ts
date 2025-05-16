@@ -1,7 +1,7 @@
-import { createReadStream } from 'node:fs'
-import { extname } from 'node:path'
+import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
-import { readdirSync, statSync } from 'node:fs'
 
 const MIME_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -24,6 +24,10 @@ const MIME_TYPES: Record<string, string> = {
 
 const CSP = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
+export function resolveWebDir(moduleUrl: string): string {
+  return fileURLToPath(new URL('../web/dist', moduleUrl))
+}
+
 export function registerWeb(app: FastifyInstance, webDir: string) {
   const files = new Map<string, string>()
 
@@ -39,7 +43,9 @@ export function registerWeb(app: FastifyInstance, webDir: string) {
     }
   }
 
-  scan(webDir)
+  if (existsSync(webDir) && statSync(webDir).isDirectory()) {
+    scan(webDir)
+  }
 
   function addHeaders(reply: FastifyReply) {
     reply.header('Content-Security-Policy', CSP)
@@ -68,5 +74,3 @@ export function registerWeb(app: FastifyInstance, webDir: string) {
     return createReadStream(filePath)
   })
 }
-
-import { join } from 'node:path'

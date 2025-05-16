@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react'
-import { api } from '../lib/api.ts'
-import { parseAmount } from '../lib/money.ts'
+import { loginWithCredentials } from '../lib/session.ts'
+import type { MappedError } from '../lib/errors.ts'
 
 interface LoginScreenProps {
-  onLogin: (token: string) => void
+  onLogin: () => void
+  notice?: string | null
 }
 
-export function LoginScreen({ onLogin }: LoginScreenProps) {
+export function LoginScreen({ onLogin, notice }: LoginScreenProps) {
   const [clientId, setClientId] = useState('')
   const [clientSecret, setClientSecret] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -17,11 +18,12 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
     setError(null)
     setLoading(true)
     try {
-      const result = await api.login(clientId, clientSecret)
-      onLogin(result.access_token)
+      await loginWithCredentials(clientId, clientSecret)
+      setClientSecret('')
+      onLogin()
     } catch (err: unknown) {
-      const mapped = err as { message: string }
-      setError(mapped.message)
+      const mapped = err as MappedError
+      setError(mapped?.message ?? 'Não foi possível entrar. Tente novamente.')
     } finally {
       setLoading(false)
     }
@@ -48,10 +50,10 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
         </div>
         <div className="panel">
           <form id="login-form" className="form-stack" noValidate onSubmit={handleSubmit}>
-            {error && (
+            {(error ?? notice) && (
               <div className="callout" role="alert">
-                <p className="section-label">Erro</p>
-                <p>{error}</p>
+                <p className="section-label">{error ? 'Erro' : 'Atenção'}</p>
+                <p>{error ?? notice}</p>
               </div>
             )}
             <div className="field">
@@ -81,7 +83,7 @@ export function LoginScreen({ onLogin }: LoginScreenProps) {
                 disabled={loading}
               />
             </div>
-            <p className="field-hint">Valores fictícios de exemplo para esta proposta. O token fica só na memória e expira em 15 minutos.</p>
+            <p className="field-hint">Use as credenciais geradas pelo comando abaixo. O token fica só na memória e expira em 15 minutos.</p>
             <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
               {loading ? 'Entrando...' : 'Entrar'}
             </button>
