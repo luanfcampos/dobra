@@ -5,12 +5,19 @@ import { mapProblem } from './errors.ts'
 const API_BASE = '/v1'
 
 export type AccountStatus = 'ACTIVE' | 'BLOCKED'
+export type KeyType = 'EMAIL' | 'PHONE' | 'RANDOM'
 
 export interface Account {
   id: string
   status: AccountStatus
   balanceCents: number
   dailyLimitCents: number
+}
+
+export interface AccountKey {
+  key: string
+  type: KeyType
+  createdAt: string
 }
 
 interface RequestOptions extends RequestInit {
@@ -96,7 +103,7 @@ export const api = {
   },
 
   getKeys(accountId: string) {
-    return request<{ items: Array<{ key: string; type: string; createdAt: string }> }>(`/accounts/${accountId}/keys`)
+    return request<{ items: AccountKey[] }>(`/accounts/${accountId}/keys`)
   },
 
   createAccount() {
@@ -106,10 +113,17 @@ export const api = {
     })
   },
 
-  createKey(accountId: string, type: string, key?: string) {
-    return request<{ key: string; type: string; createdAt: string }>(`/accounts/${accountId}/keys`, {
+  createKey(accountId: string, type: 'EMAIL' | 'PHONE', key: string) {
+    return request<{ key: string; type: KeyType }>(`/accounts/${accountId}/keys`, {
       method: 'POST',
       body: JSON.stringify({ type, key }),
+    })
+  },
+
+  createRandomKey(accountId: string) {
+    return request<{ key: string; type: KeyType }>(`/accounts/${accountId}/keys`, {
+      method: 'POST',
+      body: JSON.stringify({ type: 'RANDOM' }),
     })
   },
 

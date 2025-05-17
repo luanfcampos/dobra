@@ -588,6 +588,27 @@ pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .account-id { margin: 0; overflow-wrap: anywhere; }
 .account-balance { margin: 0; font-size: .875rem; color: var(--muted); }
 .account-balance strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+.field-error { margin: 0; color: var(--negative-text); font-size: .9375rem; font-weight: 700; }
+input[type="text"][aria-invalid="true"] { border-color: var(--negative-text); }
+.keys-panel { margin-bottom: 24px; display: flex; flex-direction: column; gap: 16px; }
+.keys-panel .section-head { margin-bottom: 0; }
+.keys-picker { min-width: min(100%, 260px); }
+.keys-account-note { margin-top: -8px; }
+.key-form { padding-top: 16px; border-top: 2px dashed var(--soft-line); max-width: 560px; }
+.key-form .btn { align-self: flex-start; }
+.key-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.key-card {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 16px;
+  background: var(--white);
+  border: 2px solid var(--ink);
+}
+.key-value { margin: 0; overflow-wrap: anywhere; }
+.state-compact { padding: 18px; }
 
 .disclaimer { border-top: 3px solid var(--ink); background: var(--highlight); }
 .disclaimer-inner {
@@ -633,6 +654,8 @@ pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   .entry-amount { font-size: 1.4rem; }
   .account-card .btn { width: 100%; }
   .accounts-panel .section-head .btn { width: 100%; }
+  .key-card .btn { width: 100%; }
+  .key-form .btn { width: 100%; align-self: stretch; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
