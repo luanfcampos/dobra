@@ -27,9 +27,7 @@ export function formatAmount(cents: number): string {
 }
 
 export function formatAmountSigned(cents: number): string {
-  const sign = cents > 0 ? '+' : cents < 0 ? '-' : ''
-  const abs = Math.abs(cents)
-  const reais = Math.floor(abs / 100)
-  const centavos = abs % 100
-  return `${sign} R$ ${reais.toLocaleString('pt-BR')},${centavos.toString().padStart(2, '0')}`
+  if (cents === 0) return formatAmount(0)
+  const sign = cents > 0 ? '+' : '-'
+  return `${sign} ${formatAmount(Math.abs(cents))}`
 }

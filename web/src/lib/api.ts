@@ -4,6 +4,15 @@ import { mapProblem } from './errors.ts'
 
 const API_BASE = '/v1'
 
+export type AccountStatus = 'ACTIVE' | 'BLOCKED'
+
+export interface Account {
+  id: string
+  status: AccountStatus
+  balanceCents: number
+  dailyLimitCents: number
+}
+
 interface RequestOptions extends RequestInit {
   idempotencyKey?: string
 }
@@ -83,7 +92,7 @@ export const api = {
   },
 
   getAccounts() {
-    return request<{ items: Array<{ id: string; status: string; balanceCents: number; dailyLimitCents: number; createdAt: string }> }>('/accounts')
+    return request<{ items: Account[] }>('/accounts')
   },
 
   getKeys(accountId: string) {
@@ -91,8 +100,9 @@ export const api = {
   },
 
   createAccount() {
-    return request<{ id: string; status: string; balanceCents: number; dailyLimitCents: number; createdAt: string }>('/accounts', {
+    return request<Account>('/accounts', {
       method: 'POST',
+      body: '{}',
     })
   },
 

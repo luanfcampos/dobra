@@ -538,6 +538,57 @@ pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 }
 .success-note:focus { outline: none; }
 
+.state-note {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 2px solid var(--ink);
+  background: var(--highlight);
+  font-weight: 600;
+  font-size: .9375rem;
+}
+.state-note--error { background: var(--callout); }
+.state-action { margin-top: 12px; }
+.empty-state {
+  padding: clamp(20px, 3vw, 30px);
+  background: var(--white);
+  border: 2px dashed var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.empty-state h2, .empty-state h3 { margin: 0; font-size: 1.7rem; line-height: 1; text-transform: uppercase; }
+.empty-state p { margin: 0; max-width: 52ch; color: var(--muted); }
+.status-chip--blocked { background: var(--negative-bg); }
+.accounts-panel { margin-bottom: 24px; display: flex; flex-direction: column; gap: 16px; }
+.accounts-panel .section-head { margin-bottom: 0; }
+.account-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.account-card {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 16px;
+  background: var(--white);
+  border: 2px solid var(--ink);
+}
+.account-main { min-width: 0; flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px; }
+.account-label {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.account-id { margin: 0; overflow-wrap: anywhere; }
+.account-balance { margin: 0; font-size: .875rem; color: var(--muted); }
+.account-balance strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+
 .disclaimer { border-top: 3px solid var(--ink); background: var(--highlight); }
 .disclaimer-inner {
   max-width: 1200px;
@@ -580,6 +631,8 @@ pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   .entry-sign { width: 40px; height: 40px; font-size: 1.6rem; }
   .entry-values { grid-column: 2; align-items: flex-start; text-align: left; margin-top: 5px; }
   .entry-amount { font-size: 1.4rem; }
+  .account-card .btn { width: 100%; }
+  .accounts-panel .section-head .btn { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

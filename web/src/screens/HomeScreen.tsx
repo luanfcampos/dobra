@@ -1,8 +1,10 @@
-import { useState, useEffect } from 'react'
-import { api } from '../lib/api.ts'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { api, type Account } from '../lib/api.ts'
 import { formatAmount } from '../lib/money.ts'
+import { accountFinal, accountStatusLabel } from '../lib/accounts.ts'
 import type { MappedError } from '../lib/errors.ts'
 import type { Route } from '../lib/routes.ts'
+import { AppHeader } from '../components/AppHeader.tsx'
 
 interface HomeScreenProps {
   onNavigate: (route: Route) => void
@@ -11,75 +13,77 @@ interface HomeScreenProps {
 }
 
 export function HomeScreen({ onNavigate, onLogout, onAuthError }: HomeScreenProps) {
-  const [accounts, setAccounts] = useState<Array<{ id: string; status: string; balanceCents: number; dailyLimitCents: number; createdAt: string }>>([])
-  const [selectedAccountId, setSelectedAccountId] = useState<string>('')
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [selectedId, setSelectedId] = useState('')
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<MappedError | null>(null)
+  const [announcement, setAnnouncement] = useState('')
+  const mounted = useRef(true)
 
   useEffect(() => {
-    loadAccounts()
+    mounted.current = true
+    return () => { mounted.current = false }
   }, [])
 
-  const loadAccounts = async () => {
+  const loadAccounts = useCallback(async () => {
+    setLoading(true)
+    setError(null)
     try {
-      setLoading(true)
       const result = await api.getAccounts()
+      if (!mounted.current) return
       setAccounts(result.items)
-      const firstAccount = result.items[0]
-      if (firstAccount && !selectedAccountId) {
-        setSelectedAccountId(firstAccount.id)
-      } else if (firstAccount && !accounts.find(a => a.id === selectedAccountId)) {
-        setSelectedAccountId(firstAccount.id)
-      }
+      setSelectedId(previous => {
+        if (previous && result.items.some(account => account.id === previous)) return previous
+        return result.items[0]?.id ?? ''
+      })
     } catch (err: unknown) {
+      if (!mounted.current) return
       const mapped = err as MappedError
       if (mapped?.action === 'login') {
         onAuthError(mapped)
         return
       }
-      setError(mapped?.message ?? 'Não foi possível carregar as contas.')
+      setError(mapped ?? { message: 'Não foi possível carregar as contas.', action: 'generic' })
     } finally {
-      setLoading(false)
+      if (mounted.current) setLoading(false)
+    }
+  }, [onAuthError])
+
+  useEffect(() => {
+    void loadAccounts()
+  }, [loadAccounts])
+
+  const selectedAccount = accounts.find(account => account.id === selectedId) ?? null
+
+  function handleSelect(id: string) {
+    setSelectedId(id)
+    const account = accounts.find(item => item.id === id)
+    if (account) {
+      setAnnouncement(`Conta final ${accountFinal(account.id)} selecionada. Saldo ${formatAmount(account.balanceCents)}.`)
     }
   }
 
-  const selectedAccount = accounts.find(a => a.id === selectedAccountId)
-
   return (
     <section id="inicio" className="screen" aria-labelledby="inicio-title">
-      <header className="app-header">
-        <div className="header-inner">
-          <a className="brand" href="#/home" aria-label="Dobra, início">
-            <span className="brand-name">dobra</span>
-            <span className="brand-desc">carteira de simulação</span>
-          </a>
-          <nav className="app-nav" aria-label="Navegação da carteira">
-            <a href="#/home" aria-current="page">Início</a>
-            <button type="button" className="navlink" disabled>Extrato</button>
-            <button type="button" className="navlink" onClick={() => onNavigate('accounts')}>Contas e chaves</button>
-            <button type="button" className="navlink" onClick={onLogout}>Sair</button>
-          </nav>
-        </div>
-      </header>
+      <AppHeader current="home" onLogout={onLogout} />
       <div className="wrap">
         <div className="page-head">
           <div>
             <h1 id="inicio-title" className="page-title">Início</h1>
             <p className="page-sub">Saldo, limite e movimentos recentes da conta selecionada.</p>
           </div>
-          {accounts.length > 1 && (
+          {!loading && accounts.length > 1 && (
             <div className="account-picker">
-              <label htmlFor="account-select" className="sr-only">Conta</label>
+              <label htmlFor="account-select">Conta</label>
               <select
                 id="account-select"
                 name="account"
-                value={selectedAccountId}
-                onChange={(e) => setSelectedAccountId(e.target.value)}
-                disabled={loading}
+                value={selectedId}
+                onChange={(event) => handleSelect(event.target.value)}
               >
-                {accounts.map(a => (
-                  <option key={a.id} value={a.id}>
-                    Conta {a.id.slice(0, 8)} · {a.status}
+                {accounts.map((account, index) => (
+                  <option key={account.id} value={account.id}>
+                    Conta {index + 1} · final {accountFinal(account.id)}
                   </option>
                 ))}
               </select>
@@ -87,19 +91,38 @@ export function HomeScreen({ onNavigate, onLogout, onAuthError }: HomeScreenProp
           )}
         </div>
 
-        {error && (
-          <div className="callout" role="alert" style={{ marginBottom: '24px' }}>
-            <p className="section-label">Erro</p>
-            <p>{error}</p>
+        {loading && (
+          <p className="state-note" role="status">Carregando contas...</p>
+        )}
+
+        {!loading && error && (
+          <div className="callout" role="alert">
+            <p className="section-label">{error.action === 'retry' && /conex/i.test(error.message) ? 'Sem conexão' : 'Erro'}</p>
+            <p>{error.message}</p>
+            <button type="button" className="btn btn-secondary state-action" onClick={() => void loadAccounts()}>
+              Tentar novamente
+            </button>
           </div>
         )}
 
-        {selectedAccount && (
+        {!loading && !error && accounts.length === 0 && (
+          <div className="empty-state" role="status">
+            <h2>Nenhuma conta ainda</h2>
+            <p>Este cliente não tem contas. Crie a primeira para ver saldo e extrato.</p>
+            <button type="button" className="btn btn-primary" onClick={() => onNavigate('accounts')}>
+              Criar conta
+            </button>
+          </div>
+        )}
+
+        {!loading && !error && selectedAccount && (
           <div className="home-top">
-            <section className="hero" aria-label={`Saldo da conta ${selectedAccount.id.slice(0, 8)}`}>
+            <section className="hero" aria-label={`Saldo da conta final ${accountFinal(selectedAccount.id)}`}>
               <div className="hero-top">
                 <p className="hero-label">Saldo disponível</p>
-                <span className="status-chip">{selectedAccount.status}</span>
+                <span className={`status-chip${selectedAccount.status === 'BLOCKED' ? ' status-chip--blocked' : ''}`}>
+                  {accountStatusLabel(selectedAccount.status)}
+                </span>
               </div>
               <p className="balance">{formatAmount(selectedAccount.balanceCents)}</p>
               <dl className="hero-meta">
@@ -109,7 +132,7 @@ export function HomeScreen({ onNavigate, onLogout, onAuthError }: HomeScreenProp
                 </div>
                 <div>
                   <dt>Conta</dt>
-                  <dd>{selectedAccount.id.slice(0, 8)}</dd>
+                  <dd>final {accountFinal(selectedAccount.id)}</dd>
                 </div>
               </dl>
             </section>
@@ -121,6 +144,7 @@ export function HomeScreen({ onNavigate, onLogout, onAuthError }: HomeScreenProp
             </div>
           </div>
         )}
+        <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
 
         <div className="section-head">
           <h2>Extrato recente</h2>
