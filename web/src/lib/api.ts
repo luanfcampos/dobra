@@ -6,6 +6,7 @@ const API_BASE = '/v1'
 
 export type AccountStatus = 'ACTIVE' | 'BLOCKED'
 export type KeyType = 'EMAIL' | 'PHONE' | 'RANDOM'
+export type MovementType = 'DEPOSIT' | 'TRANSFER' | 'REFUND'
 
 export interface Account {
   id: string
@@ -18,6 +19,24 @@ export interface AccountKey {
   key: string
   type: KeyType
   createdAt: string
+}
+
+export interface StatementItem {
+  id: number
+  transferId: string
+  direction: 'D' | 'C'
+  amountCents: number
+  balanceAfterCents: number
+  createdAt: string
+  type: MovementType
+  description: string | null
+  originalId: string | null
+  refundableCents: number | null
+}
+
+export interface StatementPage {
+  items: StatementItem[]
+  nextCursor: string | null
 }
 
 interface RequestOptions extends RequestInit {
@@ -131,21 +150,7 @@ export const api = {
     const params = new URLSearchParams()
     if (cursor) params.set('cursor', cursor)
     params.set('limit', String(limit))
-    return request<{
-      items: Array<{
-        id: number
-        transferId: string
-        direction: 'D' | 'C'
-        amountCents: number
-        balanceAfterCents: number
-        createdAt: string
-        type: 'DEPOSIT' | 'TRANSFER' | 'REFUND'
-        description: string | null
-        originalId: string | null
-        refundableCents: number | null
-      }>
-      nextCursor: string | null
-    }>(`/accounts/${accountId}/statement?${params}`)
+    return request<StatementPage>(`/accounts/${accountId}/statement?${params}`)
   },
 
   transfer(idempotencyKey: string, body: { key: string; amountCents: number; description?: string }) {
