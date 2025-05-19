@@ -385,7 +385,7 @@ pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   line-height: .9;
   letter-spacing: -.03em;
   font-variant-numeric: lining-nums tabular-nums;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .hero-meta { display: flex; flex-wrap: wrap; gap: 14px 32px; padding-top: 16px; border-top: 2px solid var(--on-primary); }
 .hero-meta dt {

@@ -34,6 +34,7 @@ export function AccountsScreen({ onLogout, onAuthError }: AccountsScreenProps) {
 
   const mounted = useRef(true)
   const keyRequest = useRef(0)
+  const keysAccountRef = useRef(keysAccountId)
   const keyInputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -93,6 +94,7 @@ export function AccountsScreen({ onLogout, onAuthError }: AccountsScreenProps) {
   }, [onAuthError, loadAccounts])
 
   useEffect(() => {
+    keysAccountRef.current = keysAccountId
     if (!keysAccountId) {
       setKeys([])
       return
@@ -107,6 +109,7 @@ export function AccountsScreen({ onLogout, onAuthError }: AccountsScreenProps) {
   }, [keysAccountId, loadKeys])
 
   async function handleCreate() {
+    if (creating || loading || error) return
     setCreating(true)
     setCreateError(null)
     setFeedback(null)
@@ -144,6 +147,7 @@ export function AccountsScreen({ onLogout, onAuthError }: AccountsScreenProps) {
 
   async function registerKey() {
     if (!keysAccountId || registeringKey) return
+    const accountId = keysAccountId
     setKeyFormError(null)
     setKeyFeedback(null)
     setCopiedKey('')
@@ -162,12 +166,12 @@ export function AccountsScreen({ onLogout, onAuthError }: AccountsScreenProps) {
 
     setRegisteringKey(true)
     try {
-      if (keyType === 'RANDOM') await api.createRandomKey(keysAccountId)
-      else await api.createKey(keysAccountId, keyType, submitKey)
-      if (!mounted.current) return
+      if (keyType === 'RANDOM') await api.createRandomKey(accountId)
+      else await api.createKey(accountId, keyType, submitKey)
+      if (!mounted.current || keysAccountRef.current !== accountId) return
       setKeyValue('')
       setKeyFeedback({ kind: 'ok', text: 'Chave cadastrada.' })
-      await loadKeys(keysAccountId)
+      await loadKeys(accountId)
     } catch (err: unknown) {
       if (!mounted.current) return
       const mapped = err as MappedError
@@ -175,6 +179,7 @@ export function AccountsScreen({ onLogout, onAuthError }: AccountsScreenProps) {
         onAuthError(mapped)
         return
       }
+      if (keysAccountRef.current !== accountId) return
       if (mapped?.message === 'Chave já cadastrada.') {
         setKeyFieldError('Chave já cadastrada. Informe outra chave.')
         keyInputRef.current?.focus()
@@ -225,7 +230,12 @@ export function AccountsScreen({ onLogout, onAuthError }: AccountsScreenProps) {
         <section className="panel accounts-panel" aria-labelledby="accounts-title">
           <div className="section-head">
             <h2 id="accounts-title">Suas contas</h2>
-            <button type="button" className="btn btn-primary" onClick={() => void handleCreate()} disabled={creating}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handleCreate()}
+              disabled={creating || loading || Boolean(error)}
+            >
               {creating ? 'Criando...' : 'Criar conta'}
             </button>
           </div>

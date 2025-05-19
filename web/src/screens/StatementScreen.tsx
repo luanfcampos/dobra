@@ -210,19 +210,21 @@ export function StatementScreen({ onLogout, onAuthError }: StatementScreenProps)
               <>
                 <StatementList items={items} label={`Lançamentos da conta final ${accountFinal(selectedAccount.id)}`} />
                 {moreError && (
-                  <div className="callout load-more" role="alert">
-                    <p className="section-label">
-                      {moreError.action === 'retry' && /conex/i.test(moreError.message) ? 'Sem conexão' : 'Erro'}
-                    </p>
-                    <p>{moreError.message}</p>
-                    <button
-                      type="button"
-                      className="btn btn-secondary state-action"
-                      onClick={() => void loadMore()}
-                      disabled={loadingMore}
-                    >
-                      Tentar novamente
-                    </button>
+                  <div className="load-more">
+                    <div className="callout" role="alert">
+                      <p className="section-label">
+                        {moreError.action === 'retry' && /conex/i.test(moreError.message) ? 'Sem conexão' : 'Erro'}
+                      </p>
+                      <p>{moreError.message}</p>
+                      <button
+                        type="button"
+                        className="btn btn-secondary state-action"
+                        onClick={() => void loadMore()}
+                        disabled={loadingMore}
+                      >
+                        Tentar novamente
+                      </button>
+                    </div>
                   </div>
                 )}
                 {nextCursor && !moreError && (
