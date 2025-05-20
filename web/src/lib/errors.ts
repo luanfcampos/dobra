@@ -11,6 +11,7 @@ export interface MappedError {
   action: 'field' | 'retry' | 'login' | 'statement' | 'generic'
   retryAfter?: number
   type?: string
+  kind?: 'network' | 'timeout' | 'non-json'
 }
 
 const MESSAGES: Record<string, string> = {
@@ -61,14 +62,18 @@ const STATEMENT_ERRORS = new Set([
   'urn:dobra:problem:idempotency-key-reused',
 ])
 
-export function mapProblem(problem: Problem | null, options?: { retryAfter?: number; isNonJson?: boolean; isNetworkError?: boolean; status?: number }): MappedError {
+export function mapProblem(problem: Problem | null, options?: { retryAfter?: number; isNonJson?: boolean; isNetworkError?: boolean; isTimeout?: boolean; status?: number }): MappedError {
   if (options?.isNetworkError) {
-    return { message: 'Sem conexão.', action: 'retry' }
+    return { message: 'Sem conexão.', action: 'retry', kind: 'network' }
+  }
+
+  if (options?.isTimeout) {
+    return { message: 'Tempo esgotado. A operação pode ter sido concluída.', action: 'retry', kind: 'timeout' }
   }
 
   if (options?.isNonJson) {
     const status = options.status ?? 500
-    return { message: `Erro inesperado (${status})`, action: 'generic' }
+    return { message: `Erro inesperado (${status})`, action: 'generic', kind: 'non-json' }
   }
 
   if (!problem) {

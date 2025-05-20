@@ -518,6 +518,7 @@ pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
   box-shadow: 6px 6px 0 var(--ink);
 }
 .callout .section-label { margin-bottom: 6px; }
+.callout a { color: var(--ink); font-weight: 700; }
 .callout p:last-child { margin: 0; font-size: .9375rem; }
 .action-card {
   padding: 20px;

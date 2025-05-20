@@ -43,6 +43,8 @@ interface RequestOptions extends RequestInit {
   idempotencyKey?: string
 }
 
+const REQUEST_TIMEOUT_MS = 15000
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const token = getToken()
   const headers: Record<string, string> = {
@@ -59,14 +61,24 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     headers['Idempotency-Key'] = options.idempotencyKey
   }
 
+  const { idempotencyKey: _key, ...fetchOptions } = options
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
   let response: Response
   try {
     response = await fetch(`${API_BASE}${path}`, {
-      ...options,
+      ...fetchOptions,
       headers,
+      signal: controller.signal,
     })
-  } catch {
+  } catch (error: unknown) {
+    const name = (error as { name?: string } | null)?.name
+    if (name === 'AbortError' || name === 'TimeoutError') {
+      throw mapProblem(null, { isTimeout: true })
+    }
     throw mapProblem(null, { isNetworkError: true })
+  } finally {
+    clearTimeout(timeout)
   }
 
   if (!response.ok) {
@@ -83,9 +95,16 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     if (response.status === 401) {
       clearAuth()
       if (path === '/auth/token') {
-        throw { message: 'Credenciais inválidas. Confira client_id e client_secret.', action: 'field' } satisfies MappedError
+        throw { message: 'Credenciais inválidas. Confira client_id e client_secret.', action: 'field', type: 'urn:dobra:problem:unauthorized' } satisfies MappedError
       }
-      throw { message: 'Sessão expirada. Entre novamente.', action: 'login' } satisfies MappedError
+      const mapped = mapProblem(problem ?? {
+        type: 'urn:dobra:problem:unauthorized',
+        title: 'Unauthorized',
+        status: 401,
+        detail: '',
+        instance: '',
+      })
+      throw mapped
     }
 
     const retryAfterHeader = response.headers.get('retry-after')

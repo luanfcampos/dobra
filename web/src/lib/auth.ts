@@ -1,5 +1,6 @@
 let token: string | null = null
 let expiresAt = 0
+let clientId: string | null = null
 let lastRoute = '#/home'
 
 export function getToken(): string | null {
@@ -19,6 +20,15 @@ export function setToken(newToken: string, expiresInSeconds: number): void {
 export function clearAuth(): void {
   token = null
   expiresAt = 0
+  clientId = null
+}
+
+export function setClientId(id: string): void {
+  clientId = id
+}
+
+export function getClientId(): string | null {
+  return clientId
 }
 
 export function getLastRoute(): string {
