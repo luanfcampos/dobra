@@ -7,6 +7,8 @@ import {
   statementSignedAmount,
   statementTypeLabel,
 } from '../lib/statement.ts'
+import { canOfferRefund } from '../lib/refund.ts'
+import { routeToHash } from '../lib/routes.ts'
 
 interface StatementListProps {
   items: StatementItem[]
@@ -36,6 +38,15 @@ export function StatementList({ items, label }: StatementListProps) {
             <div className="entry-values">
               <p className={`entry-amount entry-amount--${tone}`}>{statementSignedAmount(item)}</p>
               <p className="entry-after">Saldo após: {formatAmount(item.balanceAfterCents)}</p>
+              {canOfferRefund(item) && item.transferId && (
+                <a
+                  className="text-link entry-refund"
+                  href={routeToHash('refund', item.transferId)}
+                  aria-label={`Devolver ${formatAmount(item.refundableCents ?? 0)} de ${statementDescription(item)}`}
+                >
+                  Devolver
+                </a>
+              )}
             </div>
           </li>
         )
