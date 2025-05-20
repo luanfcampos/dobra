@@ -101,6 +101,17 @@ test('corrupt or malformed pending storage is ignored and cleared', () => {
   assert.equal(readPending(storage, clientId), null)
 })
 
+test('saving pending reports storage failures instead of throwing', () => {
+  const storage = {
+    getItem: () => null,
+    setItem: () => { throw new Error('quota exceeded') },
+    removeItem: () => {},
+  }
+  const clientId = '11111111-1111-4111-8111-111111111111'
+  const pending = { ...transferRequest, idempotencyKey: keyForRequest(null, transferRequest).idempotencyKey }
+  assert.equal(savePending(storage, clientId, pending), false)
+})
+
 test('classifies unknown outcomes, login continuation, statement check and known failures', () => {
   assert.equal(classifyPaymentError(mapProblem(null, { isNetworkError: true })), 'retry-same-key')
   assert.equal(classifyPaymentError(mapProblem(null, { isTimeout: true })), 'retry-same-key')

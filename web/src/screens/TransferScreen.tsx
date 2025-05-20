@@ -2,15 +2,9 @@ import { useState, useEffect, useCallback, useRef, type FormEvent } from 'react'
 import { api, type Account } from '../lib/api.ts'
 import { formatAmount, parseAmount } from '../lib/money.ts'
 import { accountFinal, accountStatusLabel } from '../lib/accounts.ts'
-import { formatStatementDate } from '../lib/statement.ts'
-import { getClientId } from '../lib/auth.ts'
 import {
   classifyPaymentError,
-  discardPending,
-  getSessionStorage,
   keyForRequest,
-  readPending,
-  savePending,
   type KeyCycleState,
   type PaymentRequest,
   type PendingOperation,
@@ -23,8 +17,24 @@ import {
   transferErrorField,
   validateTransferKey,
 } from '../lib/transfer.ts'
+import { fetchRefundRemaining } from '../lib/refund.ts'
+import {
+  amountInputFromCents,
+  clearStoredPending,
+  completedFromPending,
+  errorTitle,
+  executePayment,
+  loadInitialPending,
+  mappingForUnknown,
+  persistPending,
+  STORAGE_ERROR_MESSAGE,
+  type CompletedPayment,
+  type PendingNotice,
+} from '../lib/payments.ts'
 import type { MappedError } from '../lib/errors.ts'
 import { AppHeader } from '../components/AppHeader.tsx'
+import { PendingOperation as PendingOperationView } from '../components/PendingOperation.tsx'
+import { PaymentReceipt } from '../components/PaymentReceipt.tsx'
 
 interface TransferScreenProps {
   onLogout: () => void
@@ -42,51 +52,7 @@ interface TransferDraft {
   description: string
 }
 
-interface TransferReceipt {
-  id: string
-  type: string
-  amountCents: number
-  createdAt: string
-}
-
-interface CompletedPayment {
-  receipt: TransferReceipt
-  kind: PendingOperation['kind']
-  accountId: string
-  transferId?: string
-  typedKey?: string
-  description?: string
-}
-
-interface PendingNotice {
-  tone: 'unknown' | 'rate-limit'
-  message: string
-}
-
 const DESTINATION_BLOCKED = 'A operação não pode ser feita com essa conta de destino.'
-const DISCARD_WARNING = 'Antes de descartar, confira o extrato. Um novo envio pode duplicar o pagamento.'
-
-function errorTitle(error: MappedError): string {
-  return error.action === 'retry' && /conex/i.test(error.message) ? 'Sem conexão' : 'Erro'
-}
-
-function amountInputFromCents(cents: number): string {
-  const reais = Math.floor(cents / 100)
-  const centavos = cents % 100
-  return `${reais},${centavos.toString().padStart(2, '0')}`
-}
-
-function kindLabel(kind: PendingOperation['kind']): string {
-  if (kind === 'transfer') return 'Transferência'
-  if (kind === 'refund') return 'Devolução'
-  return 'Depósito de teste'
-}
-
-function executePayment(pending: PendingOperation): Promise<TransferReceipt> {
-  if (pending.kind === 'transfer') return api.transfer(pending.idempotencyKey, pending.body)
-  if (pending.kind === 'refund') return api.refund(pending.idempotencyKey, pending.transferId, pending.body.amountCents)
-  return api.testDeposit(pending.idempotencyKey, pending.body)
-}
 
 function draftFromPending(pending: PendingTransfer): TransferDraft {
   return {
@@ -96,13 +62,6 @@ function draftFromPending(pending: PendingTransfer): TransferDraft {
     amountCents: pending.body.amountCents,
     description: pending.body.description ?? '',
   }
-}
-
-function loadInitialPending(): PendingOperation | null {
-  const clientId = getClientId()
-  const storage = getSessionStorage()
-  if (!clientId || !storage) return null
-  return readPending(storage, clientId)
 }
 
 export function TransferScreen({ onLogout, onAuthError }: TransferScreenProps) {
@@ -189,20 +148,6 @@ export function TransferScreen({ onLogout, onAuthError }: TransferScreenProps) {
   const selectedAccount = accounts.find(account => account.id === selectedAccountId) ?? null
   const selectedIndex = accounts.findIndex(account => account.id === selectedAccountId)
   const blocked = selectedAccount?.status === 'BLOCKED' || cooldownSeconds > 0
-
-  function persistPending(operation: PendingOperation): void {
-    const clientId = getClientId()
-    const storage = getSessionStorage()
-    if (!clientId || !storage) return
-    savePending(storage, clientId, operation)
-  }
-
-  function clearStoredPending(): void {
-    const clientId = getClientId()
-    const storage = getSessionStorage()
-    if (!clientId || !storage) return
-    discardPending(storage, clientId)
-  }
 
   function clearFieldError(field: FieldName) {
     setFieldErrors(previous => {
@@ -308,34 +253,33 @@ export function TransferScreen({ onLogout, onAuthError }: TransferScreenProps) {
 
   async function submitPayment(operation: PendingOperation, displayDraft: TransferDraft | null, fromPending: boolean) {
     if (sending) return
+    if (!persistPending(operation)) {
+      if (fromPending) setPendingNotice({ tone: 'warning', message: STORAGE_ERROR_MESSAGE })
+      else setGeneralError({ message: STORAGE_ERROR_MESSAGE, action: 'generic' })
+      return
+    }
     setSending(true)
     setGeneralError(null)
     setDiscardPrompt(false)
     if (!fromPending) setPendingNotice(null)
-    persistPending(operation)
     try {
       const receipt = await executePayment(operation)
       if (!mounted.current) return
+      let remainingAfter: number | null = null
+      if (operation.kind === 'refund') {
+        remainingAfter = await fetchRefundRemaining(operation.transferId)
+        if (!mounted.current) return
+      }
       clearStoredPending()
       setPending(null)
       setPendingNotice(null)
       setIdempotencyKey('')
       setKeyState(null)
       setFieldErrors({})
-      const accountId = operation.kind === 'transfer'
-        ? operation.body.fromAccountId
-        : operation.kind === 'test-deposit'
-          ? operation.body.accountId
-          : operation.transferId
-      setCompleted({
-        receipt,
-        kind: operation.kind,
-        accountId,
-        ...(operation.kind === 'transfer' ? {
-          typedKey: displayDraft?.typedKey ?? operation.body.toKey,
-          description: operation.body.description ?? '',
-        } : {}),
-      })
+      setCompleted(completedFromPending(operation, receipt, {
+        typedKey: displayDraft?.typedKey,
+        remainingAfter,
+      }))
       setStep('receipt')
     } catch (err: unknown) {
       if (!mounted.current) return
@@ -427,13 +371,6 @@ export function TransferScreen({ onLogout, onAuthError }: TransferScreenProps) {
     }
   }
 
-  function mappingForUnknown(error: MappedError | null | undefined): string {
-    if (error?.kind === 'timeout') return 'Tempo esgotado. A operação pode ter sido concluída.'
-    if (error?.kind === 'network') return 'Sem conexão. A operação pode ter sido concluída.'
-    const message = error?.message ?? 'Não foi possível confirmar o resultado.'
-    return `${message} A operação pode ter sido concluída.`
-  }
-
   async function sendTransfer() {
     if (!draft || sending || !idempotencyKey || cooldownSeconds > 0) return
     const payload = buildTransferPayload(draft.accountId, draft.normalizedKey, draft.amountCents, draft.description)
@@ -468,7 +405,7 @@ export function TransferScreen({ onLogout, onAuthError }: TransferScreenProps) {
     setPendingFocus('key')
   }
 
-  function startAnother() {
+  async function startAnother() {
     setStep('form')
     setCompleted(null)
     setDraft(null)
@@ -481,171 +418,40 @@ export function TransferScreen({ onLogout, onAuthError }: TransferScreenProps) {
     setKeyInput('')
     setAmountInput('')
     setDescriptionInput('')
+    await loadAccounts()
     setPendingFocus('key')
   }
 
   const descriptionCount = descriptionInput.length
-
-  function pendingSummary(operation: PendingOperation) {
-    if (operation.kind === 'transfer') {
-      return (
-        <>
-          <div className="summary-row">
-            <dt>Tipo</dt>
-            <dd>Transferência</dd>
-          </div>
-          <div className="summary-row">
-            <dt>De</dt>
-            <dd>Conta final {accountFinal(operation.body.fromAccountId)}</dd>
-          </div>
-          <div className="summary-row">
-            <dt>Para</dt>
-            <dd><span className="key">{operation.body.toKey}</span></dd>
-          </div>
-          <div className="summary-row summary-row--value">
-            <dt>Valor</dt>
-            <dd>{formatAmount(operation.body.amountCents)}</dd>
-          </div>
-          <div className="summary-row">
-            <dt>Descrição</dt>
-            <dd>{operation.body.description || 'Sem descrição'}</dd>
-          </div>
-        </>
-      )
-    }
-    if (operation.kind === 'refund') {
-      return (
-        <>
-          <div className="summary-row">
-            <dt>Tipo</dt>
-            <dd>Devolução</dd>
-          </div>
-          <div className="summary-row">
-            <dt>Transferência</dt>
-            <dd><span className="key">{operation.transferId}</span></dd>
-          </div>
-          <div className="summary-row summary-row--value">
-            <dt>Valor</dt>
-            <dd>{formatAmount(operation.body.amountCents)}</dd>
-          </div>
-        </>
-      )
-    }
-    return (
-      <>
-        <div className="summary-row">
-          <dt>Tipo</dt>
-          <dd>Depósito de teste</dd>
-        </div>
-        <div className="summary-row">
-          <dt>Conta</dt>
-          <dd>Conta final {accountFinal(operation.body.accountId)}</dd>
-        </div>
-        <div className="summary-row summary-row--value">
-          <dt>Valor</dt>
-          <dd>{formatAmount(operation.body.amountCents)}</dd>
-        </div>
-      </>
-    )
-  }
 
   return (
     <section id="transferir" className="screen" aria-labelledby="transfer-title">
       <AppHeader current="transfer" onLogout={onLogout} />
       <div className="wrap">
         {pending && (
-          <>
-            <h1 id="transfer-title" ref={titleRef} tabIndex={-1} className="confirm-title">Operação pendente</h1>
-            <p className="lead confirm-lead">
-              A operação pode ter sido concluída. Repita com a mesma chave para confirmar sem duplicar ou descarte após conferir o extrato.
-            </p>
-
-            <div className="confirm-layout">
-              <section className="ticket" aria-label="Operação pendente">
-                <div className="ticket-top">Resultado desconhecido</div>
-                <div className="ticket-body">
-                  <dl className="summary-list">
-                    {pendingSummary(pending)}
-                  </dl>
-                </div>
-              </section>
-
-              <aside className="confirm-side" aria-label="Ações para a operação pendente">
-                <div className="callout" role="alert">
-                  <p className="section-label">Resultado desconhecido</p>
-                  <p>
-                    {pendingNotice
-                      ? pendingNotice.message
-                      : 'A operação pode ter sido concluída. Repetir usa a mesma chave e o mesmo conteúdo, sem duplicar o envio.'}
-                  </p>
-                  {pendingNotice?.tone === 'rate-limit' && cooldownSeconds > 0 && (
-                    <p>Aguarde {cooldownSeconds} segundo(s) antes de repetir.</p>
-                  )}
-                </div>
-                <div className="action-card">
-                  <button
-                    id="retry-pending"
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => void retryPending()}
-                    disabled={sending || cooldownSeconds > 0}
-                  >
-                    {sending ? 'Enviando...' : cooldownSeconds > 0 ? `Aguarde ${cooldownSeconds} s` : 'Repetir envio'}
-                  </button>
-                  {!discardPrompt && (
-                    <button
-                      id="ask-discard"
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setDiscardPrompt(true)}
-                      disabled={sending}
-                    >
-                      Descartar operação
-                    </button>
-                  )}
-                  {discardPrompt && (
-                    <div className="callout" role="alert">
-                      <p className="section-label">Antes de descartar</p>
-                      <p>{DISCARD_WARNING}</p>
-                      <p><a href="#/statement">Conferir extrato</a></p>
-                    </div>
-                  )}
-                  {discardPrompt && (
-                    <>
-                      <button
-                        id="confirm-discard"
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={confirmDiscard}
-                        disabled={sending}
-                      >
-                        Confirmar descarte
-                      </button>
-                      <button
-                        id="keep-pending"
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => setDiscardPrompt(false)}
-                        disabled={sending}
-                      >
-                        Manter operação
-                      </button>
-                    </>
-                  )}
-                </div>
-              </aside>
-            </div>
-          </>
+          <PendingOperationView
+            titleId="transfer-title"
+            titleRef={titleRef}
+            operation={pending}
+            notice={pendingNotice}
+            discardPrompt={discardPrompt}
+            sending={sending}
+            cooldownSeconds={cooldownSeconds}
+            onRetry={() => void retryPending()}
+            onAskDiscard={() => setDiscardPrompt(true)}
+            onConfirmDiscard={confirmDiscard}
+            onKeep={() => setDiscardPrompt(false)}
+          />
         )}
 
-        {!pending && loading && (
+        {!pending && step !== 'receipt' && loading && (
           <>
             <h1 id="transfer-title" className="page-title">Transferir</h1>
             <p className="state-note" role="status">Carregando contas...</p>
           </>
         )}
 
-        {!pending && !loading && loadError && (
+        {!pending && step !== 'receipt' && !loading && loadError && (
           <>
             <h1 id="transfer-title" className="page-title">Transferir</h1>
             <div className="callout" role="alert">
@@ -658,7 +464,7 @@ export function TransferScreen({ onLogout, onAuthError }: TransferScreenProps) {
           </>
         )}
 
-        {!pending && !loading && !loadError && accounts.length === 0 && (
+        {!pending && step !== 'receipt' && !loading && !loadError && accounts.length === 0 && (
           <>
             <h1 id="transfer-title" className="page-title">Transferir</h1>
             <div className="empty-state" role="status">
@@ -891,78 +697,17 @@ export function TransferScreen({ onLogout, onAuthError }: TransferScreenProps) {
           </>
         )}
 
-        {!pending && !loading && !loadError && selectedAccount && step === 'receipt' && completed && (
-          <>
-            <h1 id="transfer-title" ref={titleRef} tabIndex={-1} className="confirm-title">
-              {completed.kind === 'transfer' ? 'Transferência concluída' : completed.kind === 'refund' ? 'Devolução concluída' : 'Depósito concluído'}
-            </h1>
-            <p className="success-note" role="status">
-              {completed.kind === 'transfer' ? 'Transferência concluída.' : completed.kind === 'refund' ? 'Devolução concluída.' : 'Depósito de teste concluído.'} O recibo abaixo confirma o envio.
-            </p>
-            <div className="confirm-layout" style={{ marginTop: '24px' }}>
-              <section className="ticket" aria-label="Recibo">
-                <div className="ticket-top">Recibo</div>
-                <div className="ticket-body">
-                  <dl className="summary-list">
-                    <div className="summary-row">
-                      <dt>Tipo</dt>
-                      <dd>{kindLabel(completed.kind)}</dd>
-                    </div>
-                    <div className="summary-row summary-row--value">
-                      <dt>Valor</dt>
-                      <dd>{formatAmount(completed.receipt.amountCents)}</dd>
-                    </div>
-                    {completed.kind === 'transfer' && (
-                      <>
-                        <div className="summary-row">
-                          <dt>De</dt>
-                          <dd>Conta final {accountFinal(completed.accountId)}</dd>
-                        </div>
-                        <div className="summary-row">
-                          <dt>Para</dt>
-                          <dd><span className="key">{completed.typedKey}</span></dd>
-                        </div>
-                        <div className="summary-row">
-                          <dt>Descrição</dt>
-                          <dd>{completed.description || 'Sem descrição'}</dd>
-                        </div>
-                      </>
-                    )}
-                    {completed.kind === 'refund' && (
-                      <div className="summary-row">
-                        <dt>Transferência</dt>
-                        <dd><span className="key">{completed.accountId}</span></dd>
-                      </div>
-                    )}
-                    {completed.kind === 'test-deposit' && (
-                      <div className="summary-row">
-                        <dt>Conta</dt>
-                        <dd>Conta final {accountFinal(completed.accountId)}</dd>
-                      </div>
-                    )}
-                    <div className="summary-row">
-                      <dt>Data</dt>
-                      <dd>{formatStatementDate(completed.receipt.createdAt)} (America/Sao_Paulo)</dd>
-                    </div>
-                    <div className="summary-row">
-                      <dt>Identificador</dt>
-                      <dd><span className="key">{completed.receipt.id}</span></dd>
-                    </div>
-                  </dl>
-                </div>
-              </section>
-
-              <aside className="confirm-side" aria-label="Próximos passos">
-                <div className="action-card">
-                  <button type="button" className="btn btn-primary" onClick={startAnother}>
-                    Fazer outra transferência
-                  </button>
-                  <a className="btn btn-secondary" href="#/statement">Ver extrato</a>
-                  <a className="btn btn-secondary" href="#/home">Voltar ao início</a>
-                </div>
-              </aside>
-            </div>
-          </>
+        {!pending && step === 'receipt' && completed && (
+          <PaymentReceipt
+            titleId="transfer-title"
+            titleRef={titleRef}
+            completed={completed}
+            actions={[
+              { label: 'Fazer outra transferência', onClick: () => void startAnother(), variant: 'primary' },
+              { label: 'Ver extrato', href: '#/statement', variant: 'secondary' },
+              { label: 'Voltar ao início', href: '#/home', variant: 'secondary' },
+            ]}
+          />
         )}
       </div>
     </section>

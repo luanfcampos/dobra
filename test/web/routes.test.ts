@@ -12,6 +12,7 @@ test('parses hash routes written as #/name', () => {
   assert.equal(parseRoute('#/refund/abc-123'), 'refund')
   assert.equal(parseRoute('#/refund'), null)
   assert.equal(parseRoute('#/refund/abc-123/extra'), null)
+  assert.equal(parseRoute('#/refund/%E0%A4%A'), null)
   assert.equal(routeToHash('home'), '#/home')
 })
 

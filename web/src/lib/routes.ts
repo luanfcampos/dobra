@@ -7,7 +7,7 @@ export function parseRoute(hash: string): Route | null {
   if (!path.startsWith('/')) return null
   const segments = path.slice(1).split('/')
   const name = segments[0] ?? ''
-  if (name === 'refund') return segments.length === 2 && segments[1] ? 'refund' : null
+  if (name === 'refund') return parseRefundId(hash) ? 'refund' : null
   return SIMPLE_ROUTES.has(name as Route) ? (name as Route) : null
 }
 

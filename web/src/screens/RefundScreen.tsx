@@ -3,27 +3,40 @@ import { api, type Account, type StatementItem } from '../lib/api.ts'
 import { formatAmount } from '../lib/money.ts'
 import { accountFinal, accountStatusLabel } from '../lib/accounts.ts'
 import { formatStatementDate, statementDescription } from '../lib/statement.ts'
-import { getClientId } from '../lib/auth.ts'
 import {
   classifyPaymentError,
-  discardPending,
-  getSessionStorage,
   keyForRequest,
-  readPending,
-  savePending,
   type KeyCycleState,
   type PendingOperation,
   type PendingRefund,
 } from '../lib/idempotency.ts'
 import {
   buildRefundPayment,
+  fetchRefundContext,
+  fetchRefundRemaining,
   isRefundAvailabilityError,
   isRefundable,
   refundRemainingAfter,
   validateRefundAmount,
+  type RefundContext,
 } from '../lib/refund.ts'
+import {
+  amountInputFromCents,
+  clearStoredPending,
+  completedFromPending,
+  errorTitle,
+  executePayment,
+  loadInitialPending,
+  mappingForUnknown,
+  persistPending,
+  STORAGE_ERROR_MESSAGE,
+  type CompletedPayment,
+  type PendingNotice,
+} from '../lib/payments.ts'
 import type { MappedError } from '../lib/errors.ts'
 import { AppHeader } from '../components/AppHeader.tsx'
+import { PendingOperation as PendingOperationView } from '../components/PendingOperation.tsx'
+import { PaymentReceipt } from '../components/PaymentReceipt.tsx'
 
 interface RefundScreenProps {
   transferId: string
@@ -38,69 +51,7 @@ interface RefundDraft {
   amountCents: number
 }
 
-interface TransferReceipt {
-  id: string
-  type: string
-  amountCents: number
-  createdAt: string
-}
-
-interface CompletedPayment {
-  receipt: TransferReceipt
-  kind: PendingOperation['kind']
-  transferId?: string
-  remainingBefore: number | null
-}
-
-interface PendingNotice {
-  tone: 'unknown' | 'rate-limit'
-  message: string
-}
-
-interface RefundContext {
-  accounts: Account[]
-  sourceAccountId: string
-  item: StatementItem | null
-}
-
-const DISCARD_WARNING = 'Antes de descartar, confira o extrato. Um novo envio pode duplicar o pagamento.'
 const DESTINATION_BLOCKED = 'A operação não pode ser feita com essa conta de destino (o pagador original).'
-
-function errorTitle(error: MappedError): string {
-  return error.action === 'retry' && /conex/i.test(error.message) ? 'Sem conexão' : 'Erro'
-}
-
-function amountInputFromCents(cents: number): string {
-  const reais = Math.floor(cents / 100)
-  const centavos = cents % 100
-  return `${reais},${centavos.toString().padStart(2, '0')}`
-}
-
-function kindLabel(kind: PendingOperation['kind']): string {
-  if (kind === 'transfer') return 'Transferência'
-  if (kind === 'refund') return 'Devolução'
-  return 'Depósito de teste'
-}
-
-function executePayment(pending: PendingOperation): Promise<TransferReceipt> {
-  if (pending.kind === 'transfer') return api.transfer(pending.idempotencyKey, pending.body)
-  if (pending.kind === 'refund') return api.refund(pending.idempotencyKey, pending.transferId, pending.body.amountCents)
-  return api.testDeposit(pending.idempotencyKey, pending.body)
-}
-
-function mappingForUnknown(error: MappedError | null | undefined): string {
-  if (error?.kind === 'timeout') return 'Tempo esgotado. A operação pode ter sido concluída.'
-  if (error?.kind === 'network') return 'Sem conexão. A operação pode ter sido concluída.'
-  const message = error?.message ?? 'Não foi possível confirmar o resultado.'
-  return `${message} A operação pode ter sido concluída.`
-}
-
-function loadInitialPending(): PendingOperation | null {
-  const clientId = getClientId()
-  const storage = getSessionStorage()
-  if (!clientId || !storage) return null
-  return readPending(storage, clientId)
-}
 
 export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreenProps) {
   const [accounts, setAccounts] = useState<Account[]>([])
@@ -149,28 +100,7 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
     return () => clearInterval(timer)
   }, [cooldownSeconds > 0])
 
-  const fetchContext = useCallback(async (): Promise<RefundContext> => {
-    const accountsResult = await api.getAccounts()
-    const ownedAccounts = accountsResult.items
-    let foundAccountId = ''
-    let foundItem: StatementItem | null = null
-    outer: for (const account of ownedAccounts) {
-      let cursor: string | undefined
-      for (;;) {
-        const page = await api.getStatement(account.id, cursor, 100)
-        const match = page.items.find(entry =>
-          entry.transferId === transferId && entry.direction === 'C' && entry.type === 'TRANSFER')
-        if (match) {
-          foundAccountId = account.id
-          foundItem = match
-          break outer
-        }
-        if (!page.nextCursor) break
-        cursor = page.nextCursor
-      }
-    }
-    return { accounts: ownedAccounts, sourceAccountId: foundAccountId, item: foundItem }
-  }, [transferId])
+  const fetchContext = useCallback((): Promise<RefundContext> => fetchRefundContext(transferId), [transferId])
 
   const applyContext = useCallback((context: RefundContext, options?: { fillAmount?: boolean }) => {
     setAccounts(context.accounts)
@@ -212,20 +142,6 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
   const blocked = sourceAccount?.status === 'BLOCKED' || cooldownSeconds > 0
   const remainingCents = item && isRefundable(item) && item.refundableCents !== null ? item.refundableCents : 0
 
-  function persistPending(operation: PendingOperation): void {
-    const clientId = getClientId()
-    const storage = getSessionStorage()
-    if (!clientId || !storage) return
-    savePending(storage, clientId, operation)
-  }
-
-  function clearStoredPending(): void {
-    const clientId = getClientId()
-    const storage = getSessionStorage()
-    if (!clientId || !storage) return
-    discardPending(storage, clientId)
-  }
-
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (sending || blocked || !item || !isRefundable(item) || remainingCents <= 0) return
@@ -252,14 +168,11 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
     setGeneralError(null)
   }
 
-  async function refreshContextAfterError(options?: { keepAmount?: boolean }): Promise<RefundContext | null> {
+  async function refreshContextAfterError(): Promise<RefundContext | null> {
     try {
       const context = await fetchContext()
       if (!mounted.current) return null
       applyContext(context, { fillAmount: false })
-      if (options?.keepAmount) {
-        // retain the typed value for error correction
-      }
       return context
     } catch (err: unknown) {
       if (!mounted.current) return null
@@ -274,7 +187,7 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
   }
 
   async function handleAvailabilityError(mapped: MappedError) {
-    const context = await refreshContextAfterError({ keepAmount: true })
+    const context = await refreshContextAfterError()
     if (!context) return
     if (mapped.type === 'urn:dobra:problem:refund-exceeds-remaining' && context.item && isRefundable(context.item)) {
       setStep('form')
@@ -336,29 +249,32 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
     setGeneralError(mapped)
   }
 
-  async function submitRefund(operation: PendingRefund, fromPending: boolean) {
+  async function submitRefund(operation: PendingOperation, fromPending: boolean) {
     if (sending) return
+    if (!persistPending(operation)) {
+      if (fromPending) setPendingNotice({ tone: 'warning', message: STORAGE_ERROR_MESSAGE })
+      else setGeneralError({ message: STORAGE_ERROR_MESSAGE, action: 'generic' })
+      return
+    }
     setSending(true)
     setGeneralError(null)
     setDiscardPrompt(false)
     if (!fromPending) setPendingNotice(null)
-    persistPending(operation)
     try {
-      const receipt = await api.refund(operation.idempotencyKey, operation.transferId, operation.body.amountCents)
+      const receipt = await executePayment(operation)
       if (!mounted.current) return
+      let remainingAfter: number | null = null
+      if (operation.kind === 'refund') {
+        remainingAfter = await fetchRefundRemaining(operation.transferId)
+        if (!mounted.current) return
+      }
       clearStoredPending()
       setPending(null)
       setPendingNotice(null)
       setIdempotencyKey('')
       setKeyState(null)
       setFieldError(null)
-      const remainingBefore = item && isRefundable(item) && item.refundableCents !== null ? item.refundableCents : null
-      setCompleted({
-        receipt,
-        kind: 'refund',
-        transferId: operation.transferId,
-        remainingBefore,
-      })
+      setCompleted(completedFromPending(operation, receipt, { remainingAfter }))
       setStep('receipt')
     } catch (err: unknown) {
       if (!mounted.current) return
@@ -409,19 +325,20 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
         return
       }
 
-      if (isRefundAvailabilityError(mapped)) {
+      if (operation.kind === 'refund' && isRefundAvailabilityError(mapped)) {
         await handleAvailabilityError(mapped)
         return
       }
 
-      if (mapped?.type === 'urn:dobra:problem:account-blocked') {
+      if (operation.kind === 'refund' && mapped?.type === 'urn:dobra:problem:account-blocked') {
         await handleAccountBlocked()
         return
       }
 
       if (
-        mapped?.type === 'urn:dobra:problem:account-not-found'
-        || mapped?.type === 'urn:dobra:problem:transfer-not-found'
+        operation.kind === 'refund'
+        && (mapped?.type === 'urn:dobra:problem:account-not-found'
+          || mapped?.type === 'urn:dobra:problem:transfer-not-found')
       ) {
         await handleResourceUnavailable(mapped)
         return
@@ -447,81 +364,7 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
 
   async function retryPending() {
     if (!pending || sending || cooldownSeconds > 0) return
-    setSending(true)
-    setGeneralError(null)
-    setDiscardPrompt(false)
-    persistPending(pending)
-    try {
-      const receipt = await executePayment(pending)
-      if (!mounted.current) return
-      clearStoredPending()
-      setPending(null)
-      setPendingNotice(null)
-      setIdempotencyKey('')
-      setKeyState(null)
-      setCompleted({
-        receipt,
-        kind: pending.kind,
-        ...(pending.kind === 'refund' ? { transferId: pending.transferId } : {}),
-        remainingBefore: pending.kind === 'refund' && item && item.refundableCents !== null
-          ? item.refundableCents
-          : null,
-      })
-      setStep('receipt')
-    } catch (err: unknown) {
-      if (!mounted.current) return
-      const mapped = err as MappedError
-      const classification = classifyPaymentError(mapped)
-      if (classification === 'keep-pending-login') {
-        setPending(pending)
-        onAuthError(mapped)
-        return
-      }
-      if (classification === 'retry-same-key') {
-        setPending(pending)
-        setPendingNotice({ tone: 'unknown', message: mappingForUnknown(mapped) })
-        return
-      }
-      if (classification === 'wait-rate-limit') {
-        if (mapped?.retryAfter) setCooldownSeconds(mapped.retryAfter)
-        setPendingNotice({ tone: 'rate-limit', message: mapped?.message ?? 'Limite de requisições excedido.' })
-        return
-      }
-      clearStoredPending()
-      setPending(null)
-      setPendingNotice(null)
-      setIdempotencyKey('')
-      setKeyState(null)
-      if (classification === 'discard-and-check-statement') {
-        setStep('form')
-        setGeneralError(mapped)
-        void refreshContextAfterError()
-        return
-      }
-      if (mapped?.action === 'login' || mapped?.type === 'urn:dobra:problem:forbidden') {
-        onAuthError(mapped)
-        return
-      }
-      if (pending.kind === 'refund' && isRefundAvailabilityError(mapped)) {
-        await handleAvailabilityError(mapped)
-        return
-      }
-      if (pending.kind === 'refund' && mapped?.type === 'urn:dobra:problem:account-blocked') {
-        await handleAccountBlocked()
-        return
-      }
-      if (
-        pending.kind === 'refund'
-        && (mapped?.type === 'urn:dobra:problem:account-not-found' || mapped?.type === 'urn:dobra:problem:transfer-not-found')
-      ) {
-        await handleResourceUnavailable(mapped)
-        return
-      }
-      setStep('form')
-      setGeneralError(mapped ?? { message: 'Não foi possível devolver.', action: 'generic' })
-    } finally {
-      if (mounted.current) setSending(false)
-    }
+    await submitRefund(pending, true)
   }
 
   function confirmDiscard() {
@@ -551,67 +394,8 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
     await loadInitial()
   }
 
-  function pendingSummary(operation: PendingOperation) {
-    if (operation.kind === 'refund') {
-      return (
-        <>
-          <div className="summary-row">
-            <dt>Tipo</dt>
-            <dd>Devolução</dd>
-          </div>
-          <div className="summary-row">
-            <dt>Transferência</dt>
-            <dd><span className="key">{operation.transferId}</span></dd>
-          </div>
-          <div className="summary-row summary-row--value">
-            <dt>Valor</dt>
-            <dd>{formatAmount(operation.body.amountCents)}</dd>
-          </div>
-        </>
-      )
-    }
-    if (operation.kind === 'transfer') {
-      return (
-        <>
-          <div className="summary-row">
-            <dt>Tipo</dt>
-            <dd>Transferência</dd>
-          </div>
-          <div className="summary-row">
-            <dt>Para</dt>
-            <dd><span className="key">{operation.body.toKey}</span></dd>
-          </div>
-          <div className="summary-row summary-row--value">
-            <dt>Valor</dt>
-            <dd>{formatAmount(operation.body.amountCents)}</dd>
-          </div>
-          <div className="summary-row">
-            <dt>Descrição</dt>
-            <dd>{operation.body.description || 'Sem descrição'}</dd>
-          </div>
-        </>
-      )
-    }
-    return (
-      <>
-        <div className="summary-row">
-          <dt>Tipo</dt>
-          <dd>Depósito de teste</dd>
-        </div>
-        <div className="summary-row">
-          <dt>Conta</dt>
-          <dd>Conta final {accountFinal(operation.body.accountId)}</dd>
-        </div>
-        <div className="summary-row summary-row--value">
-          <dt>Valor</dt>
-          <dd>{formatAmount(operation.body.amountCents)}</dd>
-        </div>
-      </>
-    )
-  }
-
-  const remainingAfterCompleted = completed && completed.kind === 'refund' && completed.remainingBefore !== null
-    ? refundRemainingAfter(completed.remainingBefore, completed.receipt.amountCents)
+  const remainingAfterCompleted = completed && completed.kind === 'refund' && completed.remainingAfter !== null
+    ? completed.remainingAfter
     : 0
 
   const itemRefundable = item !== null && isRefundable(item) && item.refundableCents !== null
@@ -623,84 +407,29 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
       <AppHeader current="refund" onLogout={onLogout} />
       <div className="wrap">
         {pending && (
-          <>
-            <h1 id="refund-title" ref={titleRef} tabIndex={-1} className="confirm-title">Operação pendente</h1>
-            <p className="lead confirm-lead">
-              A operação pode ter sido concluída. Repita com a mesma chave para confirmar sem duplicar ou descarte após conferir o extrato.
-            </p>
-
-            <div className="confirm-layout">
-              <section className="ticket" aria-label="Operação pendente">
-                <div className="ticket-top">Resultado desconhecido</div>
-                <div className="ticket-body">
-                  <dl className="summary-list">
-                    {pendingSummary(pending)}
-                  </dl>
-                </div>
-              </section>
-
-              <aside className="confirm-side" aria-label="Ações para a operação pendente">
-                <div className="callout" role="alert">
-                  <p className="section-label">Resultado desconhecido</p>
-                  <p>
-                    {pendingNotice
-                      ? pendingNotice.message
-                      : 'A operação pode ter sido concluída. Repetir usa a mesma chave e o mesmo conteúdo, sem duplicar o envio.'}
-                  </p>
-                  {pendingNotice?.tone === 'rate-limit' && cooldownSeconds > 0 && (
-                    <p>Aguarde {cooldownSeconds} segundo(s) antes de repetir.</p>
-                  )}
-                </div>
-                <div className="action-card">
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => void retryPending()}
-                    disabled={sending || cooldownSeconds > 0}
-                  >
-                    {sending ? 'Enviando...' : cooldownSeconds > 0 ? `Aguarde ${cooldownSeconds} s` : 'Repetir envio'}
-                  </button>
-                  {!discardPrompt && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setDiscardPrompt(true)}
-                      disabled={sending}
-                    >
-                      Descartar operação
-                    </button>
-                  )}
-                  {discardPrompt && (
-                    <div className="callout" role="alert">
-                      <p className="section-label">Antes de descartar</p>
-                      <p>{DISCARD_WARNING}</p>
-                      <p><a href="#/statement">Conferir extrato</a></p>
-                    </div>
-                  )}
-                  {discardPrompt && (
-                    <>
-                      <button type="button" className="btn btn-primary" onClick={confirmDiscard} disabled={sending}>
-                        Confirmar descarte
-                      </button>
-                      <button type="button" className="btn btn-secondary" onClick={() => setDiscardPrompt(false)} disabled={sending}>
-                        Manter operação
-                      </button>
-                    </>
-                  )}
-                </div>
-              </aside>
-            </div>
-          </>
+          <PendingOperationView
+            titleId="refund-title"
+            titleRef={titleRef}
+            operation={pending}
+            notice={pendingNotice}
+            discardPrompt={discardPrompt}
+            sending={sending}
+            cooldownSeconds={cooldownSeconds}
+            onRetry={() => void retryPending()}
+            onAskDiscard={() => setDiscardPrompt(true)}
+            onConfirmDiscard={confirmDiscard}
+            onKeep={() => setDiscardPrompt(false)}
+          />
         )}
 
-        {!pending && loading && (
+        {!pending && step !== 'receipt' && loading && (
           <>
             <h1 id="refund-title" className="page-title">Devolver</h1>
             <p className="state-note" role="status">Carregando transferência...</p>
           </>
         )}
 
-        {!pending && !loading && loadError && (
+        {!pending && step !== 'receipt' && !loading && loadError && (
           <>
             <h1 id="refund-title" className="page-title">Devolver</h1>
             <div className="callout" role="alert">
@@ -713,7 +442,7 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
           </>
         )}
 
-        {!pending && !loading && !loadError && accounts.length === 0 && (
+        {!pending && step !== 'receipt' && !loading && !loadError && accounts.length === 0 && (
           <>
             <h1 id="refund-title" className="page-title">Devolver</h1>
             <div className="empty-state" role="status">
@@ -918,66 +647,22 @@ export function RefundScreen({ transferId, onLogout, onAuthError }: RefundScreen
           </>
         )}
 
-        {!pending && !loading && !loadError && step === 'receipt' && completed && (
-          <>
-            <h1 id="refund-title" ref={titleRef} tabIndex={-1} className="confirm-title">
-              {completed.kind === 'refund' ? 'Devolução concluída' : completed.kind === 'transfer' ? 'Transferência concluída' : 'Depósito concluído'}
-            </h1>
-            <p className="success-note" role="status">
-              {completed.kind === 'refund' ? 'Devolução concluída.' : completed.kind === 'transfer' ? 'Transferência concluída.' : 'Depósito de teste concluído.'} O recibo abaixo confirma o envio.
-            </p>
-            <div className="confirm-layout" style={{ marginTop: '24px' }}>
-              <section className="ticket" aria-label="Recibo">
-                <div className="ticket-top">Recibo</div>
-                <div className="ticket-body">
-                  <dl className="summary-list">
-                    <div className="summary-row">
-                      <dt>Tipo</dt>
-                      <dd>{kindLabel(completed.kind)}</dd>
-                    </div>
-                    <div className="summary-row summary-row--value">
-                      <dt>Valor</dt>
-                      <dd>{formatAmount(completed.receipt.amountCents)}</dd>
-                    </div>
-                    {completed.kind === 'refund' && completed.transferId && (
-                      <div className="summary-row">
-                        <dt>Transferência</dt>
-                        <dd><span className="key">{completed.transferId}</span></dd>
-                      </div>
-                    )}
-                    {completed.kind === 'refund' && completed.remainingBefore !== null && (
-                      <div className="summary-row">
-                        <dt>Restante devolvível</dt>
-                        <dd>{formatAmount(remainingAfterCompleted)}</dd>
-                      </div>
-                    )}
-                    <div className="summary-row">
-                      <dt>Data</dt>
-                      <dd>{formatStatementDate(completed.receipt.createdAt)} (America/Sao_Paulo)</dd>
-                    </div>
-                    <div className="summary-row">
-                      <dt>Identificador</dt>
-                      <dd><span className="key">{completed.receipt.id}</span></dd>
-                    </div>
-                  </dl>
-                </div>
-              </section>
-
-              <aside className="confirm-side" aria-label="Próximos passos">
-                <div className="action-card">
-                  {completed.kind === 'refund' && remainingAfterCompleted > 0 && (
-                    <button type="button" className="btn btn-primary" onClick={() => void startAnotherRefund()}>
-                      Devolver o restante
-                    </button>
-                  )}
-                  <a className={`btn ${completed.kind === 'refund' && remainingAfterCompleted > 0 ? 'btn-secondary' : 'btn-primary'}`} href="#/statement">
-                    Ver extrato
-                  </a>
-                  <a className="btn btn-secondary" href="#/home">Voltar ao início</a>
-                </div>
-              </aside>
-            </div>
-          </>
+        {!pending && step === 'receipt' && completed && (
+          <PaymentReceipt
+            titleId="refund-title"
+            titleRef={titleRef}
+            completed={completed}
+            actions={completed.kind === 'refund' && remainingAfterCompleted > 0
+              ? [
+                  { label: 'Devolver o restante', onClick: () => void startAnotherRefund(), variant: 'primary' },
+                  { label: 'Ver extrato', href: '#/statement', variant: 'secondary' },
+                  { label: 'Voltar ao início', href: '#/home', variant: 'secondary' },
+                ]
+              : [
+                  { label: 'Ver extrato', href: '#/statement', variant: 'primary' },
+                  { label: 'Voltar ao início', href: '#/home', variant: 'secondary' },
+                ]}
+          />
         )}
       </div>
     </section>

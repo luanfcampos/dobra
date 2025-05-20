@@ -476,6 +476,7 @@ pre:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .confirm-title { font-size: clamp(2.6rem, 8vw, 5.2rem); max-width: 14ch; }
 .confirm-lead { margin-bottom: 28px; }
 .confirm-layout { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr); gap: 24px; align-items: start; }
+.receipt-layout { margin-top: 24px; }
 .ticket { background: var(--white); border: 2px solid var(--ink); box-shadow: 8px 8px 0 var(--ink); }
 .ticket-top {
   padding: 10px 16px;
