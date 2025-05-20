@@ -45,9 +45,9 @@ test('maps 429 without Retry-After', async t => {
   assert.match(result.message, /Limite de requisições excedido\./)
 })
 
-test('maps unknown problem type', async t => {
+test('maps unknown problem type with status', async t => {
   const result = mapProblem({ type: 'urn:dobra:problem:unknown-reason', title: '', status: 500, detail: '', instance: '' })
-  assert.equal(result.message, 'Erro inesperado.')
+  assert.equal(result.message, 'Erro inesperado (500).')
 })
 
 test('maps non-JSON response', async t => {

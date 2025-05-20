@@ -10,6 +10,7 @@ export interface MappedError {
   message: string
   action: 'field' | 'retry' | 'login' | 'statement' | 'generic'
   retryAfter?: number
+  type?: string
 }
 
 const MESSAGES: Record<string, string> = {
@@ -75,7 +76,7 @@ export function mapProblem(problem: Problem | null, options?: { retryAfter?: num
   }
 
   const type = problem.type
-  const message = MESSAGES[type] ?? 'Erro inesperado.'
+  const message = MESSAGES[type] ?? (problem.status ? `Erro inesperado (${problem.status}).` : 'Erro inesperado.')
 
   let action: MappedError['action'] = 'generic'
   if (FIELD_ERRORS.has(type)) action = 'field'
@@ -91,8 +92,9 @@ export function mapProblem(problem: Problem | null, options?: { retryAfter?: num
         : 'Limite de requisições excedido.',
       action: 'retry',
       retryAfter,
+      type,
     }
   }
 
-  return { message, action }
+  return { message, action, type }
 }

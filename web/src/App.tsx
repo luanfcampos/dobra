@@ -3,6 +3,7 @@ import { LoginScreen } from './screens/LoginScreen.tsx'
 import { HomeScreen } from './screens/HomeScreen.tsx'
 import { AccountsScreen } from './screens/AccountsScreen.tsx'
 import { StatementScreen } from './screens/StatementScreen.tsx'
+import { TransferScreen } from './screens/TransferScreen.tsx'
 import { Disclaimer } from './components/Disclaimer.tsx'
 import { clearAuth, getLastRoute, setLastRoute, isAuthenticated } from './lib/auth.ts'
 import { parseRoute, routeToHash, type Route } from './lib/routes.ts'
@@ -100,7 +101,9 @@ export function App() {
             {route === 'statement' && (
               <StatementScreen onLogout={handleLogout} onAuthError={handleAuthError} />
             )}
-            {route === 'transfer' && <div>Transferir (em construção)</div>}
+            {route === 'transfer' && (
+              <TransferScreen onLogout={handleLogout} onAuthError={handleAuthError} />
+            )}
             {route === 'refund' && <div>Devolver (em construção)</div>}
             {route === 'test-deposit' && <div>Depósito de teste (em construção)</div>}
           </>

@@ -153,7 +153,7 @@ export const api = {
     return request<StatementPage>(`/accounts/${accountId}/statement?${params}`)
   },
 
-  transfer(idempotencyKey: string, body: { key: string; amountCents: number; description?: string }) {
+  transfer(idempotencyKey: string, body: { fromAccountId: string; toKey: string; amountCents: number; description?: string }) {
     return request<{ id: string; type: string; amountCents: number; createdAt: string }>('/transfers', {
       method: 'POST',
       body: JSON.stringify(body),

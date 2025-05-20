@@ -598,6 +598,9 @@ input[type="text"][aria-invalid="true"] { border-color: var(--negative-text); }
 .keys-account-note { margin-top: -8px; }
 .key-form { padding-top: 16px; border-top: 2px dashed var(--soft-line); max-width: 560px; }
 .key-form .btn { align-self: flex-start; }
+.transfer-form { max-width: 680px; }
+.field-hint-row { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.callout .text-link { margin-top: 8px; }
 .key-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .key-card {
   display: flex;
