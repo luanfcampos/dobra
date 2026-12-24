@@ -69,7 +69,7 @@ export function createApp(options?: { db: Database, key: Uint8Array, webhookKey:
       .send(problem(404, 'not-found', 'Recurso não encontrado.')))
 
   app.setErrorHandler((error, _request, reply) => {
-    const status = error.statusCode
+    const status = error && typeof error === 'object' && 'statusCode' in error && typeof error.statusCode === 'number' ? error.statusCode : undefined
     reply.type('application/problem+json')
     if (status === 401) reply.header('WWW-Authenticate', 'Bearer realm="dobra"').header('Cache-Control', 'no-store')
     if (error instanceof ZodError) {
