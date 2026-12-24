@@ -15,7 +15,7 @@
   "devDependencies": {
     "@testcontainers/postgresql": "12.2.3",
     "@testcontainers/rabbitmq": "12.2.3",
-    "@types/node": "22.20.8",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "fast-check": "5.0.1",
     "testcontainers": "12.2.3",
