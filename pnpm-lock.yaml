@@ -70,8 +70,8 @@ importers:
         specifier: 4.1.6
         version: 4.1.6(vite@6.3.5(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.29.2)(yaml@2.9.1))
       '@testcontainers/postgresql':
-        specifier: 12.2.3
-        version: 12.2.3(bare-buffer@3.7.4)
+        specifier: 12.2.4
+        version: 12.2.4(bare-buffer@3.7.4)
       '@testcontainers/rabbitmq':
         specifier: 12.2.3
         version: 12.2.3(bare-buffer@3.7.4)
@@ -829,8 +829,8 @@ packages:
     peerDependencies:
       vite: ^5.2.0 || ^6
 
-  '@testcontainers/postgresql@12.2.3':
-    resolution: {integrity: sha512-Tv1Vu9zK5oagQ9oszzS2qrsNsdmNvPoyVWGbe95U3bqw8aM+hRW86k9nn00JOQi2dZ/BjRC4NoFW774kLLWgWg==}
+  '@testcontainers/postgresql@12.2.4':
+    resolution: {integrity: sha512-EZSAxba3ATJxRI//al4Zh/lQl3C2zb24Z9xHC0hwylc6mNXKB6HJFem22yPJ2z6RRd5zC8GUydRk/C/oFIFLqA==}
 
   '@testcontainers/rabbitmq@12.2.3':
     resolution: {integrity: sha512-RjryuUAJ+7hE9ZLJ/yXVIfBZ98JG0pzwlVVysOathYpXlkqxPRNJd3x9qvx/D2l3YYNsprJAzEnV3CljaBWTew==}
@@ -1050,6 +1050,9 @@ packages:
 
   async-lock@1.5.0:
     resolution: {integrity: sha512-JgULma1mWaHlyJ67lvicyel5Cq+k55bXafE0gyvJBdHkH0vdE/IGGDF1glNyRInisNS6pZL2oho96S6Hw68kfQ==}
+
+  async-lock@1.6.0:
+    resolution: {integrity: sha512-vaPbxYmIr1bWDntkx8Zxc3PZl86+lfwtkHCZmRL5S6Lmcfu7JIqIKcOynDhhWYkshnUgVqkNc9a57qOIhGdrEQ==}
 
   atomic-sleep@1.0.0:
     resolution: {integrity: sha512-kNOjDqAh7px0XWNI+4QbzoiR/nTkHAWNud2uvnJquD1/x5a7EQZMJT0AczqK0Qn67oY/TTQ1LbUKajZpp3I9tQ==}
@@ -1817,6 +1820,10 @@ packages:
 
   testcontainers@12.2.3:
     resolution: {integrity: sha512-Ajh9tYyO7NAV8b56YawJp5O8xW9YQ34oPyhe1z5IkR4XbWalwDB6MzjGyDNsGnk2cywDOp4VTES0WLjCZ1RA9w==}
+    engines: {node: '>= 22.22'}
+
+  testcontainers@12.2.4:
+    resolution: {integrity: sha512-rBurXxYGoE/WGaUKy1oPG3g2pmbQ2ompWxmJN/gOJV1enXi8m24mFoI1N+1PEqqYPx2vZgiCcteaiM7oxTvvKQ==}
     engines: {node: '>= 22.22'}
 
   text-decoder@1.2.7:
@@ -2627,9 +2634,9 @@ snapshots:
       tailwindcss: 4.1.6
       vite: 6.3.5(@types/node@22.20.8)(jiti@2.7.0)(lightningcss@1.29.2)(yaml@2.9.1)
 
-  '@testcontainers/postgresql@12.2.3(bare-buffer@3.7.4)':
+  '@testcontainers/postgresql@12.2.4(bare-buffer@3.7.4)':
     dependencies:
-      testcontainers: 12.2.3(bare-buffer@3.7.4)
+      testcontainers: 12.2.4(bare-buffer@3.7.4)
     transitivePeerDependencies:
       - bare-abort-controller
       - bare-buffer
@@ -2813,6 +2820,8 @@ snapshots:
       safer-buffer: 2.1.2
 
   async-lock@1.5.0: {}
+
+  async-lock@1.6.0: {}
 
   atomic-sleep@1.0.0: {}
 
@@ -3596,6 +3605,29 @@ snapshots:
       '@balena/dockerignore': 1.0.2
       '@types/dockerode': 4.0.2
       async-lock: 1.5.0
+      byline: 5.0.0
+      debug: 4.4.3
+      docker-compose: 1.5.0
+      dockerode: 5.0.1
+      get-port: 5.1.1
+      proper-lockfile: 4.1.2
+      properties-reader: 3.0.1
+      ssh2: 1.17.0
+      tar-fs: 3.1.5(bare-buffer@3.7.4)
+      tar-stream: 3.3.0(bare-buffer@3.7.4)
+      tmp: 0.2.7
+      undici: 8.14.1
+    transitivePeerDependencies:
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+      - supports-color
+
+  testcontainers@12.2.4(bare-buffer@3.7.4):
+    dependencies:
+      '@balena/dockerignore': 1.0.2
+      '@types/dockerode': 4.0.2
+      async-lock: 1.6.0
       byline: 5.0.0
       debug: 4.4.3
       docker-compose: 1.5.0
