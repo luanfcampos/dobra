@@ -15,7 +15,7 @@
     "test": "node --experimental-strip-types scripts/test.ts"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "4.1.6",
+    "@tailwindcss/vite": "4.3.5",
     "@testcontainers/postgresql": "12.2.3",
     "@testcontainers/rabbitmq": "12.2.3",
     "@types/node": "22.20.8",
