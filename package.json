@@ -27,7 +27,7 @@
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "tailwindcss": "4.1.6",
-    "testcontainers": "12.2.3",
+    "testcontainers": "12.2.4",
     "typescript": "7.1.2",
     "vite": "6.3.5"
   },
